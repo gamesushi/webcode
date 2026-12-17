@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.token
+config.local.json
+
+# Runtime data
+logs/
+backups/
+*.log
+*.bak
+
+# Temporary scratch files in the repository root only
+/bridge_test.txt
+/bridge_editor_test.txt
+/*.test.cjs
+/test_*.py
+
+# Dependency install (do not publish vendored runtime)
+node_modules/
+
+# New local multi-project registry and test caches
+.webcode/
