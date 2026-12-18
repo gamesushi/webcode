@@ -113,3 +113,24 @@ Next: dev.4.7.4 automatic candidate identification.
 Candidate detection must remain separate from execution.
 Unknown message provenance must not be treated as trusted.
 Explicit human approval remains mandatory.
+
+## Current delivery plan (2026-12-18, supersedes conflicting historical next steps)
+
+Baseline: WebCode browser 0.4.1.1, Bridge 0.4.1.0. See HANDOFF.md for the product decisions, code map and acceptance checklist. Milestones below are proposed delivery order, not completed work or guaranteed dates.
+
+| Priority / milestone | Scope | Exit criteria |
+| --- | --- | --- |
+| P0 / 0.4.1.x | Stabilize existing release: fix token/input focus regression, validate two projects, clean startup/install/update | Full Node/Python regression results recorded, live Chrome checklist completed, correct project routing, no credential in chat, no inappropriate command execution |
+| P1 / 0.4.2 | Everyday workflow: one clear approval path, clear project indicator and onboarding, explicit pending/result status, usable error messages, UI i18n, accessible edge/pin controls | Two real development projects tested; ordinary UI contains only needed actions; diagnostics in developer mode; no mixed-language UI |
+| P1 / 0.4.3 | Safe recovery and reliability: persist minimally necessary non-sensitive metadata, explicit pending result recovery, project/tab execution locks, bounded request cache/output, reliable delivery evidence | No duplicate execution on refresh, timeout or tab switch; stale/ambiguous command rejected; documented manual recovery when evidence unavailable |
+| P1 / 0.4.4 | Maintainability and alpha release: simplify build and legacy docs, CI, installation/upgrade guide, cross-platform smoke tests, review security and credential handling, choose license and third-party notices before promotion | Clean checkout builds the exact userscript; CI green; no local config/credentials; clear release notes, limits and rollback instructions |
+| P2 / 0.5 | Assisted development workflow: task/history UI per project, Git diff previews, backup/restore, human-approved edit/test cycles and limited command presets | Real project B completes typical change/test/review cycle without modifying project A; safe rollback verified |
+| P3 / later | Separate feasibility study for browser extension/native messaging and optional integrated terminal, provider adapters | Design review covers permissions, local-process isolation, focus and IME, latency, authentication and lifecycle; no browser security bypass; no commitment to replacing working userscript prematurely |
+
+### Non-negotiable constraints
+- Native terminal alongside Chrome remains the supported terminal workflow. No active terminal in the current generated userscript.
+- Edge auto-hide remains the default layout. Do not revive risky three-column DOM manipulation merely for visual polish.
+- Candidate detection, local authorization, explicit human approval, and result submission/delivery checks are separate. Do not infer authorization from model output, historical messages, a cleared composer or a project name alone.
+- No arbitrary unattended command execution. UI simplification must not remove permission boundaries.
+- Test with disposable projects first. Run real project A/B in separate repositories and conversations, track bugs found in B back in A.
+- Update PROGRESS.md with tests, real-browser evidence and limitations after every milestone. Preserve old roadmap entries as historical context, not as current commitments.
