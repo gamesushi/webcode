@@ -20,9 +20,9 @@ A lightweight bridge connecting web-based AI assistants with local development e
 4. Click Check Connection in the bridge panel.
 5. Select the project binding for this ChatGPT conversation. See MULTIPROJECT.md.
 6. Provide prompt.txt to the AI assistant.
-6. Inspect the generated JSON command and explicitly confirm execution.
-7. Approve the command in the terminal when required.
-8. Review the returned result, fill the chat composer and manually submit it.
+7. Inspect the generated JSON command and explicitly confirm execution.
+8. Approve the command in the terminal when required.
+9. Review the returned result, fill the chat composer and manually submit it.
 
 ## Approval Modes
 - strict: every new command requires terminal approval.
@@ -33,14 +33,16 @@ A lightweight bridge connecting web-based AI assistants with local development e
 The service binds to loopback and requires a random session token. Never share the token with the AI assistant. The project working directory is not a filesystem sandbox. Approved programs can access other files available to the local user. Review every command and its output. Avoid secrets and use a disposable worktree where practical. Output truncation occurs after capture. Timeouts may not terminate descendants. Do not use unattended automation.
 
 ## Development
-Read AGENTS.md, ROADMAP.md and PROGRESS.md before contributing. Keep documentation and tests synchronized with implementation.
+Read [AGENTS.md](AGENTS.md), [HANDOFF.md](HANDOFF.md), [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), and [MULTIPROJECT.md](MULTIPROJECT.md) before contributing. HANDOFF.md describes the current Codex transition and live acceptance checklist; keep documentation and tests synchronized with implementation.
+
+The supported installable artifact is webcode.user.js. The browser panel uses edge auto-hide by default; the integrated terminal experiment is deferred. Use your native terminal alongside Chrome.
 
 ## License
 Not yet selected.
 
 ## Structured project operations
 
-Development backend: 0.3.0-dev.3.
+Current backend: 0.4.1.0.
 
 - `bridge info`: project information.
 - `bridge list [path]`: bounded project file listing.
@@ -84,11 +86,11 @@ Arbitrary shell commands are not eligible for automatic execution.
 
 ### Validation
 
-- 149 JavaScript tests passed.
-- 38 Python tests passed.
+- Browser 0.4.1.1: 161 JavaScript tests passed; generated script syntax check passed.
+- Python 38 tests passed in an earlier milestone; rerun the current complete Python suite before release.
 - Four live read-only commands succeeded, including execution after session recovery.
 - Automatic result submission was validated in the previous milestone.
-- First-attempt exact content verification succeeded.
+- First-attempt exact content verification succeeded in earlier Turbo validation; live browser verification of 0.4.1.1 and the full multi-project workflow remains pending.
 
 ### Known Limitations
 
