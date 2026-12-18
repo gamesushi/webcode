@@ -1,9 +1,12 @@
 # WebAgent Bridge - Development Progress
 
-Last updated: 2026-12-17
-Current development target: v0.3.0
+Last updated: 2026-12-18
+Current development target: WebCode 0.4.1.x stabilization
 Git branch: main
-Baseline commit: b90ee26
+Current code baseline: bcd584a (browser 0.4.1.1, backend 0.4.1.0)
+Historical baseline: b90ee26
+
+For current status and next actions, read HANDOFF.md. Earlier sections below describe historical milestones; they are not statements about the current version.
 
 ## Completed
 - Implemented Python local HTTP backend.
@@ -235,3 +238,14 @@ Remaining limitations:
 - Backend stays at 0.4.1.0; browser at 0.4.1.1. Live browser confirmation is pending.
 - Added UI dialog regression coverage.
 - JavaScript regression suite: 161/161 passed; generated userscript syntax check passed.
+
+
+## 2026-12-18 — Codex handoff
+
+- Repository: gamesushi/webcode, main. Alpha 4.1.0 published at 30eceff; browser focus fix merged via PR #1 at bcd584a.
+- Product renamed WebCode; edge auto-hide with optional pin accepted after three-column overlay failures. Embedded terminal deferred; retain experiment files but use native terminal separately.
+- Multi-project registry and per-chat bindings implemented. Project A is WebCode itself; project B is a real development project to surface bugs. Fix tools in A, business logic in B, with independent authorization and history.
+- Native Token/project entry dialogs implemented in 0.4.1.1; live validation pending. Last JS result 161/161 and syntax check passed; Python 38/38 is historical, not a fresh full-suite result.
+- Local developer reported GitHub remote configured and fetch succeeded with clean git status. Local/remote common ancestry was not demonstrated; avoid destructive synchronization or forced merges.
+- Added HANDOFF.md, updated AGENTS.md and prioritized current ROADMAP.md. No code changes or tests rerun for this documentation-only milestone.
+- Next step: run full current regression suite and validate native dialog input, two-project isolation, and core Turbo Assisted actions in real Chrome; then implement P0 fixes. Do not mark live validation completed until observed.
