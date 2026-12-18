@@ -227,3 +227,11 @@ Remaining limitations:
 - Dedicated panel integration tests remain incomplete.
 - Message provenance and independent delivery verification remain unresolved.
 - Manual command identification and explicit approval remain required.
+
+## 2026-12-18 — WebCode alpha.4.1.1 browser focus fix
+
+- Replaced the token input with a trusted-click native dialog to avoid ChatGPT redirecting keystrokes or paste into the composer. Existing token is never prefilled; blank input or cancellation preserves it.
+- Replaced project-registration text fields with native prompts. Terminal approval remains required.
+- Backend stays at 0.4.1.0; browser at 0.4.1.1. Live browser confirmation is pending.
+- Added UI dialog regression coverage.
+- JavaScript regression suite: 161/161 passed; generated userscript syntax check passed.

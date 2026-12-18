@@ -3,7 +3,7 @@ import json
 ROOT = Path(__file__).resolve().parent
 modules = ['session','detector','adapter','client','diagnostics','controller','panel']
 header = (ROOT/'bridge.legacy.user.js').read_text().split('// ==/UserScript==')[0]+'// ==/UserScript==\n'
-header = header.replace('WebAgent Bridge','WebCode').replace('0.3.0-dev.3.3','0.4.1.0')
+header = header.replace('WebAgent Bridge','WebCode').replace('0.3.0-dev.3.3','0.4.1.1')
 # Preserve namespace for existing token storage; replace old script rather than running both.
 parts = [header, '(() => {\n"use strict";\n']
 parts += [(ROOT/'browser'/f'{m}.js').read_text() for m in modules]

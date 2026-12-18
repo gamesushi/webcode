@@ -9,7 +9,7 @@ python3 bridge.py --project /absolute/path/to/webcode --mode standard
 python3 build_webcode.py
 ```
 
-Install the generated `webcode.user.js` into Tampermonkey, replacing the previous version. Copy the Bridge token **only** into the WebCode Settings panel, not into the chat. In the WebCode Workspace, select the initial project and click Check Connection. Use **+ Add** and input the absolute directory of a second project. Confirm registration in the **Bridge terminal** (`y`).
+Install the generated `webcode.user.js` into Tampermonkey, replacing the previous version. In WebCode Settings, click **Set / update token** and paste the Bridge token only into the native browser prompt (plaintext), never into chat. In the WebCode Workspace, select the initial project and click Check Connection. Use **+ Add** and input the absolute directory of a second project. Confirm registration in the **Bridge terminal** (`y`).
 
 Open a second ChatGPT conversation, select that project's binding in WebCode and check the connection there. Conversation bindings persist by ChatGPT conversation ID. New unsaved conversations use a separate temporary binding per browser tab and require selection again when the conversation acquires a stable ID.
 
