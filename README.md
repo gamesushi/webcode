@@ -4,7 +4,7 @@ A lightweight bridge connecting web-based AI assistants with local development e
 
 ## Current Version
 - Backend: 0.4.1.0
-- Browser client: 0.4.1.0 (Edge Workspace)
+- Browser client: 0.4.1.1 (Edge Workspace)
 - Current milestone: multi-project registry and per-conversation binding.
 
 ## Requirements
@@ -16,7 +16,7 @@ A lightweight bridge connecting web-based AI assistants with local development e
 ## Quick Start
 1. Run python3 bridge.py --project /absolute/path/to/project --mode standard
 2. Run python3 build_webcode.py and install webcode.user.js in Tampermonkey.
-3. Open ChatGPT and configure the session token locally.
+3. Open ChatGPT and use Settings → Set / update token. Paste the session token only in the native browser dialog, never in chat. The dialog shows plaintext.
 4. Click Check Connection in the bridge panel.
 5. Select the project binding for this ChatGPT conversation. See MULTIPROJECT.md.
 6. Provide prompt.txt to the AI assistant.
