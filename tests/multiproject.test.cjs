@@ -79,3 +79,21 @@ test('Turbo controller refuses project binding changed mid-session',async()=>{
   active=pB;
   assert.throws(()=>controller.ensureCurrent(controller.epoch),/Session changed/);
 });
+
+test('Turbo stop checks the project in the response',async()=>{
+  const client=make(()=>pA,async opt=>{
+    assert.equal(JSON.parse(opt.data).project_id,pA);
+    return response({status:'stopped',project_id:pB});
+  });
+  await assert.rejects(client.stopTurbo(),{code:'PROJECT'});
+});
+
+test('changed binding blocks stop and execution before transport', async()=>{
+  let requests=0;
+  const client=make(()=>pB,async()=>{requests++;});
+  await assert.rejects(client.stopTurbo(pA),{code:'PROJECT'});
+  await assert.rejects(client.executeAutomatic({
+    type:'webagent.command',id:'check',argv:['bridge','info']
+  },pA),{code:'PROJECT'});
+  assert.equal(requests,0);
+});

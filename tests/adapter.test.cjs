@@ -317,3 +317,80 @@ test('send equivalent structured result', () => {
     assert.equal(a.send(expected), true);
     assert.equal(clicked, 1);
 });
+
+test('only identified, visible assistant blocks outside streaming can be candidates', () => {
+    let role = 'assistant';
+    const message = element({getAttribute: key => ({
+        'data-message-author-role': role, 'data-message-id': 'reply-1'
+    })[key]});
+    const code = element({
+        textContent: '{}',
+        closest: sel => sel === '[data-message-author-role]' ? message : null
+    });
+    const a = setup({'pre code':[code]});
+    assert.deepEqual(a.rawBlocks()[0], {
+        text:'{}', messageId:'reply-1', source:'assistant', complete:true, fresh:true
+    });
+    role = 'user';
+    assert.equal(a.rawBlocks()[0].complete, false);
+    role = 'assistant';
+    a.generating = () => true;
+    assert.equal(a.rawBlocks()[0].complete, false);
+    a.generating = () => false;
+    code.getBoundingClientRect = () => ({height:0});
+    assert.equal(a.rawBlocks()[0].complete, false);
+});
+
+test('message IDs present before handshake stay historical without turn keys', () => {
+    const message = element({getAttribute: key => ({
+        'data-message-author-role': 'assistant', 'data-message-id': 'old'
+    })[key]});
+    const a = setup({
+        '[data-message-id]':[message],
+        'pre code':[element({closest: sel => sel === '[data-message-author-role]' ? message : null})]
+    });
+    a.snapshot();
+    assert.equal(a.rawBlocks()[0].fresh, false);
+});
+
+function finalReply() {
+    const turn = element({getAttribute: () => 'turn'});
+    const answer = element({closest: () => turn});
+    const final = element({closest: () => answer});
+    const body = element({getAttribute: () => 'response', closest: () => final});
+    const ancestors = {
+        '[data-turn-key]': turn,
+        '[data-response-body]': body,
+        '[data-chatgpt-assistant-response][data-final-response]': final,
+        '[data-turn-response="answer"]': answer
+    };
+    const code = element({textContent:'{}', closest: selector => ancestors[selector] || null});
+    const matches = {'pre code':[code]};
+    return {adapter:setup(matches), ancestors, matches, body};
+}
+
+test('final ChatGPT answer without the legacy role has a stable response ID', () => {
+    const {adapter, matches, body} = finalReply();
+    assert.deepEqual(adapter.rawBlocks()[0], {
+        text:'{}', messageId:'response', source:'assistant', complete:true, fresh:true
+    });
+    matches['[data-response-body]'] = [body];
+    adapter.snapshot();
+    assert.equal(adapter.rawBlocks()[0].fresh, false);
+});
+
+test('incomplete, conflicting or streaming answer markup cannot establish provenance', () => {
+    for (const key of Object.keys(finalReply().ancestors)) {
+        const {adapter, ancestors} = finalReply();
+        delete ancestors[key];
+        assert.equal(adapter.rawBlocks()[0].complete, false, key);
+    }
+    for (const role of ['user', 'tool', '']) {
+        const {adapter, ancestors} = finalReply();
+        ancestors['[data-message-author-role]'] = element({getAttribute: () => role});
+        assert.equal(adapter.rawBlocks()[0].complete, false);
+    }
+    const {adapter} = finalReply();
+    adapter.generating = () => true;
+    assert.equal(adapter.rawBlocks()[0].complete, false);
+});

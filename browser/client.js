@@ -122,7 +122,16 @@ class BridgeClient {
 
         const status = response.status;
 
-        if (status === 401) {
+        // Bridge 0.4.1.0 uses 403 for both authentication and approval.
+        let reason;
+        if (status === 403) {
+            try {
+                reason = JSON.parse(response.responseText)?.error;
+            } catch {
+                // Fall back to a generic denial without displaying response data.
+            }
+        }
+        if (status === 401 || reason === 'Unauthorized') {
             throw new BridgeError(
                 'Invalid or expired token',
                 'AUTH'
@@ -130,6 +139,9 @@ class BridgeClient {
         }
 
         if (status === 403) {
+            if (reason === 'Local approval denied') {
+                throw new BridgeError('Local approval denied', 'APPROVAL_DENIED');
+            }
             throw new BridgeError(
                 'Operation requires approval',
                 'APPROVAL_REQUIRED'
@@ -231,7 +243,7 @@ class BridgeClient {
         }
     }
 
-    async execute(command, automatic = false) {
+    async execute(command, automatic = false, expectedProject = null) {
         this.validateCommand(command);
 
         if (typeof automatic !== 'boolean') {
@@ -252,6 +264,9 @@ class BridgeClient {
 
         try {
             const pid = this.projectId();
+            if (expectedProject && pid !== expectedProject) {
+                throw new BridgeError('Execution binding changed', 'PROJECT');
+            }
             const payload = {
                 ...(pid ? {project_id: pid} : {}),
                 type: 'webagent.command',
@@ -309,16 +324,24 @@ class BridgeClient {
         }
     }
 
-    async executeAutomatic(command) {
-        return this.execute(command, true);
+    async executeAutomatic(command, expectedProject = null) {
+        return this.execute(command, true, expectedProject);
     }
 
-    async stopTurbo() {
-        return this.request(
+    async stopTurbo(expectedProject = null) {
+        const pid = this.projectId();
+        if (expectedProject && pid !== expectedProject) {
+            throw new BridgeError('Stop binding changed', 'PROJECT');
+        }
+        const result = await this.request(
             'POST',
             '/turbo/stop',
-            this.projectId() ? {project_id: this.projectId()} : {}
+            pid ? {project_id: pid} : {}
         );
+        if (pid && result.project_id !== pid) {
+            throw new BridgeError('Stop project mismatch', 'PROJECT');
+        }
+        return result;
     }
 
     formatResult(result) {

@@ -7,7 +7,8 @@ from project_registry import ProjectRegistry, ProjectError
 class RegistryTests(unittest.TestCase):
     def test_persistence_rename_remove_and_directory_swap(self):
         with tempfile.TemporaryDirectory() as t:
-            base = Path(t)
+            # Registry roots are canonical, including macOS /var -> /private/var.
+            base = Path(t).resolve(strict=True)
             a, b = base/'a', base/'b'
             a.mkdir(); b.mkdir()
             config = base/'settings'/'projects.json'

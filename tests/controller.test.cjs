@@ -66,6 +66,7 @@ function setup(options = {}) {
         createSession: config =>
             new TurboSession(config),
         confirmCommand: async () => true,
+        confirmResult: async () => true,
         getPage: () => page,
         delay: async () => {},
         ...options.controller
@@ -145,6 +146,20 @@ test('reject duplicate startup', async () => {
     await assert.rejects(
         x.controller.start()
     );
+});
+
+test('startup distinguishes per-project grants from service mode and authentication', async () => {
+    const grant = {active:false, remaining:3, expires_in:100};
+    for (const [mode,turbo,reason] of [
+        ['standard',null,'mode'], ['turbo',null,'missing'],
+        ['turbo',grant,'stopped'], ['turbo',{...grant,remaining:0},'exhausted'],
+        ['turbo',{...grant,expires_in:0},'expired'],
+        ['turbo',{...grant,active:'true'},'invalid']
+    ]) {
+        const x = setup({client:{health: async () => ({mode,turbo})}});
+        await assert.rejects(x.controller.start(), {grantIssue:reason});
+        assert.equal(x.controller.session,null);
+    }
 });
 
 test('assisted execution and submission', async () => {
@@ -942,4 +957,87 @@ test('completed recovery cannot execute another command', async () => {
 
     assert.equal(x.executions(), 1);
     assert.equal(x.sends(), 0);
+});
+
+test('startup cannot adopt a different chat during health check', async () => {
+    const x = setup();
+    const starting = x.controller.start();
+    x.setPage('https://chatgpt.com/c/other');
+    await assert.rejects(starting);
+    assert.equal(x.controller.session, null);
+});
+
+test('another chat cannot acknowledge a result or stop its own project via an old session', async () => {
+    const x = await ready();
+    await x.controller.executeAssisted(command(x));
+    const pending = x.controller.pending;
+    x.setPage('https://chatgpt.com/c/other');
+    assert.throws(() => x.controller.acknowledgeResult());
+    assert.equal(x.controller.pending, pending);
+    await assert.rejects(x.controller.stop());
+    assert.equal(x.stops(), 0);
+    x.setPage('https://chatgpt.com/c/test');
+    x.controller.acknowledgeResult();
+    await x.controller.stop();
+    assert.equal(x.stops(), 1);
+});
+
+test('binding changes during recovery preserve the original pending result', async () => {
+    let binding = 'A';
+    const x = await pausedWithResult({client: {
+        projectId: () => binding,
+        health: async () => ({
+            project_id: 'A', project: '/a', mode: 'turbo',
+            turbo: {active:true, remaining:3, expires_in:120}
+        })
+    }});
+    const pending = x.controller.pending;
+    const recovery = x.controller.recoverAfterDelivery(true);
+    binding = 'B';
+    await assert.rejects(recovery);
+    assert.equal(x.controller.pending, pending);
+    assert.equal(x.controller.session.state, 'PAUSED');
+    assert.throws(() => x.controller.acknowledgeResult());
+    await assert.rejects(x.controller.stop());
+    assert.equal(x.stops(), 0);
+});
+
+test('declining result submission retains output without touching the composer', async () => {
+    let preview;
+    const x = await ready({controller: {
+        confirmResult: text => { preview = text; return false; }
+    }});
+    await assert.rejects(x.controller.executeAssisted(command(x)));
+    assert.ok(preview);
+    assert.equal(x.controller.pending, preview);
+    assert.equal(x.adapter.composerText(), '');
+    assert.equal(x.executions(), 1);
+    assert.equal(x.sends(), 0);
+    assert.equal(x.controller.canRecoverDelivery(), true);
+});
+
+test('navigation during result review prevents insertion and submission', async () => {
+    const x = await ready({controller: {
+        confirmResult: () => { x.setPage('/c/other'); return true; }
+    }});
+    await assert.rejects(x.controller.executeAssisted(command(x)));
+    assert.ok(x.controller.pending);
+    assert.equal(x.adapter.composerText(), '');
+    assert.equal(x.sends(), 0);
+});
+
+test('withheld result can be released only after stopping in the original chat', async () => {
+    const x = await pausedWithResult();
+    assert.throws(() => x.controller.dismissStoppedResult());
+    await x.controller.stop();
+    x.setPage('/c/other');
+    assert.throws(() => x.controller.dismissStoppedResult());
+    assert.ok(x.controller.pending);
+    x.setPage('https://chatgpt.com/c/test');
+    x.controller.dismissStoppedResult();
+    assert.equal(x.controller.pending, null);
+    assert.equal(x.controller.pendingMeta, null);
+    assert.equal(x.controller.session.state, 'STOPPED');
+    assert.equal(x.sends(), 0);
+    assert.equal(x.executions(), 1);
 });

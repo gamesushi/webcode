@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from project_registry import ProjectRegistry
+
 ROOT=Path(__file__).resolve().parents[1]
 
 
@@ -21,17 +23,32 @@ def port():
 
 class BridgeMultiprojectTests(unittest.TestCase):
     def test_project_routing_auth_confirmation_and_cache(self):
+        self.run_bridge(turbo=False)
+
+    def test_turbo_isolation_and_revocation(self):
+        self.run_bridge(turbo=True)
+
+    def run_bridge(self, turbo):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder)
             a,b=base/'a',base/'b'
             a.mkdir();b.mkdir()
             (a/'README.md').write_text('A content')
             (b/'README.md').write_text('B content')
+            options=[]
+            if turbo:
+                registry=ProjectRegistry(base/'config.json')
+                aid=registry.register('A',str(a))['id']
+                bid=registry.register('B',str(b))['id']
+                grants=base/'grants.json'
+                grants.write_text(json.dumps({bid:{'read_paths':['README.md'],'max_steps':3}}))
+                options=['--mode','turbo','--turbo-read','README.md','--turbo-steps','4',
+                         '--turbo-config',str(grants)]
             p=port()
             proc=subprocess.Popen([
                 sys.executable,'-u',str(ROOT/'bridge.py'),
                 '--registry',str(base/'config.json'),
-                '--project',str(a), '--port',str(p)
+                '--project',str(a), '--port',str(p), *options
             ],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
             try:
                 token=None
@@ -49,11 +66,19 @@ class BridgeMultiprojectTests(unittest.TestCase):
                         with urlopen(request,timeout=10) as res:
                             return res.status,json.load(res)
                     except HTTPError as err:
-                        return err.code,json.load(err)
-                self.assertEqual(req('GET','/projects',token_override='invalid')[0],403)
+                        with err:
+                            return err.code,json.load(err)
+                self.assertEqual(req('GET','/projects',token_override='invalid'),(403,{'error':'Unauthorized'}))
+                if turbo:
+                    self.check_turbo(req,aid,bid)
+                    return
                 projects=req('GET','/projects')[1]['projects']
                 self.assertEqual(len(projects),1)
                 aid=projects[0]['id']
+                proc.stdin.write('n\n');proc.stdin.flush()
+                self.assertEqual(req('POST','/projects/add',{'name':'B','root':str(b)}),
+                                 (403,{'error':'Local approval denied'}))
+                self.assertEqual(req('GET','/projects')[1]['projects'],projects)
                 with concurrent.futures.ThreadPoolExecutor() as pool:
                     operation=pool.submit(req,'POST','/projects/add',{'name':'Project B','root':str(b)})
                     proc.stdin.write('y\n');proc.stdin.flush()
@@ -87,3 +112,33 @@ class BridgeMultiprojectTests(unittest.TestCase):
                 proc.terminate()
                 try:proc.communicate(timeout=3)
                 except subprocess.TimeoutExpired:proc.kill();proc.communicate()
+
+    def check_turbo(self, req, aid, bid):
+        def run(pid, rid, argv=None):
+            return req('POST','/execute',{
+                'project_id':pid,'type':'webagent.command','id':rid,'automatic':True,
+                'argv':argv or ['bridge','read','README.md']
+            })
+
+        def policy(pid):
+            return req('GET','/health?project_id='+pid)[1]['turbo']
+
+        for argv in [['pwd'], ['bridge','read','other.txt'], ['bridge','read','../b/README.md']]:
+            self.assertEqual(run(aid,'blocked',argv)[0],403)
+        self.assertEqual(policy(aid)['used'],0)
+        for pid, expected in [(aid,'A content'), (bid,'B content')]:
+            status, result=run(pid,'shared-id')
+            self.assertEqual((status,result['project_id']),(200,pid))
+            self.assertIn(expected,result['stdout'])
+            self.assertTrue(run(pid,'shared-id')[1]['cached'])
+            self.assertEqual(policy(pid)['used'],1)
+        self.assertEqual(req('POST','/turbo/stop',{})[0],400)
+        self.assertEqual(req('POST','/turbo/stop',{'project_id':aid}),
+                         (200,{'status':'stopped','project_id':aid}))
+        self.assertEqual(run(aid,'after-stop')[0],403)
+        self.assertFalse(policy(aid)['active'])
+        self.assertTrue(policy(bid)['active'])
+        for rid in ['second','third']:
+            self.assertEqual(run(bid,rid)[1]['exit_code'],0)
+        self.assertEqual(run(bid,'over-budget')[0],403)
+        self.assertEqual(policy(bid)['remaining'],0)

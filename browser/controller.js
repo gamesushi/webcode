@@ -5,6 +5,7 @@ class TurboController {
         diagnostics = null,
         createSession,
         confirmCommand,
+        confirmResult = () => false,
         onStatus = () => {},
         onResult = () => {},
         getPage = () => location.href,
@@ -23,6 +24,7 @@ class TurboController {
         this.client = client;
         this.createSession = createSession;
         this.confirmCommand = confirmCommand;
+        this.confirmResult = confirmResult;
         this.onStatus = onStatus;
         this.onResult = onResult;
         this.getPage = getPage;
@@ -87,6 +89,18 @@ class TurboController {
         this.onStatus(message, this.status());
     }
 
+    static grantIssue(health) {
+        if (health.mode !== 'turbo') return 'mode';
+        const grant = health.turbo;
+        if (!grant) return 'missing';
+        if (typeof grant.active !== 'boolean' ||
+            !Number.isInteger(grant.remaining) || grant.remaining < 0 ||
+            !Number.isInteger(grant.expires_in) || grant.expires_in < 0) return 'invalid';
+        if (!grant.remaining) return 'exhausted';
+        if (!grant.expires_in) return 'expired';
+        return grant.active ? null : 'stopped';
+    }
+
     async start() {
         if (this.busy || this.session?.active()) {
             throw new Error('Controller already active');
@@ -100,25 +114,23 @@ class TurboController {
         const epoch = ++this.epoch;
 
         try {
+            const page = this.getPage();
             const health = await this.client.health();
 
-            if (epoch !== this.epoch) {
+            if (epoch !== this.epoch || page !== this.getPage() ||
+                (health.project_id && this.client.projectId() !== health.project_id)) {
                 throw new Error('Startup cancelled');
             }
 
-            if (health.mode !== 'turbo' ||
-                !health.turbo?.active) {
-                throw new Error('Backend Turbo is unavailable');
+            const issue = TurboController.grantIssue(health);
+            if (issue) {
+                const error = new Error('Turbo grant: ' + issue);
+                error.grantIssue = issue;
+                throw error;
             }
 
             const remaining = health.turbo.remaining;
             const expiresIn = health.turbo.expires_in;
-
-            if (!Number.isFinite(remaining) ||
-                !Number.isFinite(expiresIn) ||
-                remaining < 1 || expiresIn < 1) {
-                throw new Error('Backend authorization expired');
-            }
 
             this.session = this.createSession({
                 maxSteps: Math.min(
@@ -133,7 +145,7 @@ class TurboController {
 
             this.project = health.project;
             this.projectId = health.project_id || null;
-            this.page = this.getPage();
+            this.page = page;
 
             this.session.start();
             this.log('INFO', 'session.start');
@@ -162,7 +174,7 @@ class TurboController {
             throw new Error('Session unavailable');
         }
 
-        if (this.getPage() !== this.page ||
+        if (!this.sameContext() ||
             !this.session.active()) {
             this.pause('Session changed or expired');
             throw new Error('Session unavailable');
@@ -173,11 +185,20 @@ class TurboController {
         this.notify('WAITING');
     }
 
+    sameContext() {
+        try {
+            return this.getPage() === this.page &&
+                (!this.projectId || this.client.projectId() === this.projectId);
+        } catch {
+            // A missing or revoked binding cannot identify the original project.
+            return false;
+        }
+    }
+
     ensureCurrent(epoch) {
         if (epoch !== this.epoch ||
             !this.session ||
-            this.getPage() !== this.page ||
-            (this.projectId && typeof this.client.projectId === 'function' && this.client.projectId() !== this.projectId) ||
+            !this.sameContext() ||
             ['PAUSED', 'STOPPED', 'COMPLETED']
                 .includes(this.session.state) ||
             this.session.clock() >= this.session.deadline) {
@@ -242,8 +263,7 @@ class TurboController {
 
             if (health.project !== this.project ||
                 (this.projectId && health.project_id !== this.projectId) ||
-                health.mode !== 'turbo' ||
-                !health.turbo?.active) {
+                TurboController.grantIssue(health)) {
                 throw new Error('Backend authorization changed');
             }
 
@@ -275,16 +295,7 @@ class TurboController {
             if (
                 latestHealth.project !== this.project ||
                 (this.projectId && latestHealth.project_id !== this.projectId) ||
-                latestHealth.mode !== 'turbo' ||
-                !latestHealth.turbo?.active ||
-                !Number.isFinite(
-                    latestHealth.turbo.remaining
-                ) ||
-                latestHealth.turbo.remaining < 1 ||
-                !Number.isFinite(
-                    latestHealth.turbo.expires_in
-                ) ||
-                latestHealth.turbo.expires_in < 1
+                TurboController.grantIssue(latestHealth)
             ) {
                 throw new Error(
                     'Backend authorization changed after approval'
@@ -335,7 +346,7 @@ class TurboController {
 
             try {
                 result =
-                    await this.client.executeAutomatic(approved);
+                    await this.client.executeAutomatic(approved, this.projectId);
             } catch (error) {
                 this.log('ERROR', 'backend.failure', {
                     elapsedMs: Date.now() - backendStarted
@@ -381,6 +392,10 @@ class TurboController {
                 throw new Error('Command failed; review result');
             }
 
+            if (await this.confirmResult(this.pending) !== true) {
+                throw new Error('Result retained for manual delivery');
+            }
+            this.ensureCurrent(epoch);
             this.session.returning();
             this.notify('RETURNING');
 
@@ -498,9 +513,25 @@ class TurboController {
         }
     }
 
+    dismissStoppedResult() {
+        if (this.busy || !this.pending || this.session?.state !== 'STOPPED' ||
+            !this.sameContext()) {
+            throw new Error('Stop the original session and review the result first');
+        }
+        this.pending = null;
+        this.pendingMeta = null;
+        this.notify('Result reviewed without confirming delivery');
+    }
+
     acknowledgeResult() {
         if (this.busy) {
             throw new Error('Controller is busy');
+        }
+        if (!this.pending || !this.sameContext() ||
+            this.pendingMeta?.session !== this.session?.id ||
+            this.pendingMeta.page !== this.page ||
+            this.pendingMeta.projectId !== this.projectId) {
+            throw new Error('Return to the original chat and project to review delivery');
         }
 
         this.pending = null;
@@ -528,9 +559,8 @@ class TurboController {
             session.seen.has(meta.commandId) &&
             this.project === meta.project &&
             (!this.projectId || meta.projectId === this.projectId) &&
-            (!this.projectId || typeof this.client.projectId !== 'function' || this.client.projectId() === this.projectId) &&
+            this.sameContext() &&
             this.page === meta.page &&
-            this.getPage() === meta.page &&
             session.clock() < session.deadline
         );
     }
@@ -589,7 +619,7 @@ class TurboController {
                 !this.pending ||
                 session.state !== 'PAUSED' ||
                 session.clock() >= session.deadline ||
-                this.getPage() !== meta.page ||
+                !this.sameContext() ||
                 health.project !== meta.project ||
                 (this.projectId && health.project_id !== this.projectId) ||
                 health.mode !== 'turbo' ||
@@ -660,12 +690,15 @@ class TurboController {
     }
 
     async stop() {
+        if (this.session && !this.sameContext()) {
+            throw new Error('Return to the original chat and project to stop Turbo');
+        }
         this.epoch++;
         this.session?.stop();
         this.log('INFO', 'session.stop');
         this.notify('STOPPED');
 
-        return this.client.stopTurbo();
+        return this.client.stopTurbo(this.projectId);
     }
 }
 

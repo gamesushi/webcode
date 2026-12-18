@@ -125,7 +125,7 @@ Baseline: WebCode browser 0.4.1.1, Bridge 0.4.1.0. See HANDOFF.md for the produc
 | P1 / 0.4.3 | Safe recovery and reliability: persist minimally necessary non-sensitive metadata, explicit pending result recovery, project/tab execution locks, bounded request cache/output, reliable delivery evidence | No duplicate execution on refresh, timeout or tab switch; stale/ambiguous command rejected; documented manual recovery when evidence unavailable |
 | P1 / 0.4.4 | Maintainability and alpha release: simplify build and legacy docs, CI, installation/upgrade guide, cross-platform smoke tests, review security and credential handling, choose license and third-party notices before promotion | Clean checkout builds the exact userscript; CI green; no local config/credentials; clear release notes, limits and rollback instructions |
 | P2 / 0.5 | Assisted development workflow: task/history UI per project, Git diff previews, backup/restore, human-approved edit/test cycles and limited command presets | Real project B completes typical change/test/review cycle without modifying project A; safe rollback verified |
-| P3 / later | Separate feasibility study for browser extension/native messaging and optional integrated terminal, provider adapters | Design review covers permissions, local-process isolation, focus and IME, latency, authentication and lifecycle; no browser security bypass; no commitment to replacing working userscript prematurely |
+| P3 / later | Separate feasibility study for browser extension/native messaging and optional integrated terminal, further provider adapters | Design review covers permissions, local-process isolation, focus and IME, latency, authentication and lifecycle; no browser security bypass; no commitment to replacing working userscript prematurely |
 
 ### Non-negotiable constraints
 - Native terminal alongside Chrome remains the supported terminal workflow. No active terminal in the current generated userscript.
@@ -134,3 +134,7 @@ Baseline: WebCode browser 0.4.1.1, Bridge 0.4.1.0. See HANDOFF.md for the produc
 - No arbitrary unattended command execution. UI simplification must not remove permission boundaries.
 - Test with disposable projects first. Run real project A/B in separate repositories and conversations, track bugs found in B back in A.
 - Update PROGRESS.md with tests, real-browser evidence and limitations after every milestone. Preserve old roadmap entries as historical context, not as current commitments.
+
+### 2026-12-18 — Gemini web Alpha
+
+0.4.1.4 adds an experimental Gemini adapter for ordinary saved conversations. Keep the shared approval flow, per-project grants and existing ChatGPT storage keys. Bind Gemini chats separately. Before promoting support, validate live model-answer recognition, draft protection, reviewed delivery and cross-provider project isolation using the [Gemini checklist](MULTIPROJECT.md#gemini-acceptance). Other providers and terminal work remain deferred.

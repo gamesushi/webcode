@@ -1,4 +1,32 @@
-function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
+const grantMessages = {
+    zh: {
+        mode:'当前服务未开启 Turbo。请在本机启动 Turbo 并授权。',
+        missing:'当前项目没有 Turbo 授权。请在本机为此项目单独授权。',
+        stopped:'当前项目的 Turbo 授权已停止。请在本机重新授权后再启动会话。',
+        expired:'当前项目的 Turbo 授权已过期。请在本机重新授权。',
+        exhausted:'当前项目的 Turbo 次数已用完。请在本机重新授权。',
+        invalid:'无法核实 Turbo 授权，请检查 Bridge 版本和连接。'
+    },
+    en: {
+        mode:'Start Bridge in Turbo mode and grant access locally.',
+        missing:'This project needs a local Turbo grant.',
+        stopped:'Turbo was stopped for this project. Renew the grant locally.',
+        expired:'Turbo expired for this project. Renew the grant locally.',
+        exhausted:'No Turbo steps left for this project. Renew the grant locally.',
+        invalid:'Cannot verify Turbo. Check the Bridge version and connection.'
+    },
+    ja: {
+        mode:'ローカルで Bridge を Turbo モードで起動し、許可してください。',
+        missing:'このプロジェクトにはローカルで Turbo の許可が必要です。',
+        stopped:'このプロジェクトの Turbo は停止済みです。ローカルで再承認してください。',
+        expired:'Turbo の期限が切れました。ローカルで再承認してください。',
+        exhausted:'Turbo の残り回数がありません。ローカルで再承認してください。',
+        invalid:'Turbo を確認できません。Bridge のバージョンと接続を確認してください。'
+    }
+};
+
+function mountTurboPanel({body, adapter, BASE, getProjectId = () => null, getLanguage = () => 'zh',
+                          onGrantStopped = () => {}}) {
     const section = document.createElement('div');
 
     section.style.cssText = `
@@ -18,7 +46,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
 
     const status = document.createElement('div');
     status.style.cssText = `
-        color:#f4c56a;
+        color:var(--fg, #f4c56a);
         white-space:pre-wrap;
         font-size:12px;
     `;
@@ -61,15 +89,16 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             cursor:pointer;
         `;
 
-        el.addEventListener('click', async () => {
-            if (el.disabled) return;
+        el.addEventListener('click', async event => {
+            if (!event.isTrusted || el.disabled) return;
             el.disabled = true;
 
             try {
                 await handler();
             } catch (error) {
-                status.textContent =
-                    '错误：' + error.message;
+                status.textContent = error.grantIssue
+                    ? grantMessages[getLanguage()][error.grantIssue]
+                    : '错误：' + error.message;
             } finally {
                 el.disabled = false;
             }
@@ -88,12 +117,8 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
         true
     );
 
-    const adapter = new ChatGPTAdapter({
-        doc: document,
-        panel
-    });
-
     const detector = new CommandDetector();
+    let recognized = null;
 
     const client = new BridgeClient({
         baseURL: BASE,
@@ -112,6 +137,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
         diagnostics,
         adapter,
         client,
+        getPage: () => location.pathname,
         createSession: options =>
             new TurboSession(options),
 
@@ -149,8 +175,17 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             return confirm(sections.join('\n'));
         },
 
+        confirmResult: text => confirm(
+            '请检查结果中是否包含敏感信息。确认后将填入并发送到当前聊天。\n' +
+            '取消会保留结果并暂停，可手动处理。\n\n' + text
+        ),
+
         onStatus(message, state) {
             const s = state.session;
+            if (!state.busy && !state.pending && (!s || ['STOPPED','COMPLETED'].includes(s.state))) {
+                status.textContent = message;
+                return;
+            }
 
             status.textContent = [
                 message,
@@ -172,6 +207,13 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
     });
 
     action('启动 Turbo / 复制握手消息', async () => {
+        if (!adapter.bindingKey(location.pathname)) {
+            throw new Error('请先建立有固定地址的聊天并绑定项目，再启动 Turbo。');
+        }
+        if (controller.pending) throw new Error('请先核对并处理上次执行结果。');
+        if (controller.session?.active()) {
+            throw new Error('会话已启动。请识别当前回复。如需新握手，先点“暂停 Turbo”，无需停止后端授权。');
+        }
         if (!confirm(
             '启动 Turbo Assisted？\n' +
             '每条指令仍需人工确认。' +
@@ -180,18 +222,21 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
 
         const info = await controller.start();
 
+        resultBox.value = '';
+        commandBox.value = '';
+        recognized = null;
         detector.snapshot(adapter.rawBlocks());
 
         const handshake = [
             '启动 WebAgent Bridge Turbo Assisted 会话。',
             '当前会话 ID：' + info.session,
-            '当前项目：' + info.project,
             '最大执行次数：' + info.maxSteps,
             '',
             '请使用 webagent.command JSON 协议。',
             '每条指令必须包含 type、session、seq、id、argv。',
             'session 必须等于当前会话 ID。',
             'seq 从 1 开始，每次执行后递增。',
+            '每条指令使用新的唯一 id，不要复用历史会话的 id。',
             '每轮只输出一个待执行的 JSON 代码块。',
             '只使用后端已授权的结构化操作。',
             '不要请求凭证、任意 Shell 或外部路径。',
@@ -210,7 +255,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             '握手消息已复制，请粘贴到聊天框发送。';
     });
 
-    action('识别当前会话指令', () => {
+    action('识别当前会话指令', async () => {
         const session = controller.session;
 
         if (!session?.active() ||
@@ -218,7 +263,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             throw new Error('没有可用会话');
         }
 
-        if (location.href !== controller.page) {
+        if (!controller.sameContext()) {
             controller.pause('聊天页面已切换');
             throw new Error('聊天页面已切换');
         }
@@ -227,43 +272,31 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             throw new Error('请等待 AI 回复完成');
         }
 
-        const candidates = new Map();
-
-        for (const block of adapter.rawBlocks()) {
-            const cmd = detector.parse(block.text);
-
-            if (!cmd ||
-                cmd.session !== session.id ||
-                detector.baseline.has(cmd.id) ||
-                session.seen.has(cmd.id)) {
-                continue;
-            }
-
-            try {
-                session.validate(cmd);
-            } catch {
-                continue;
-            }
-
-            candidates.set(
-                JSON.stringify(cmd),
-                cmd
-            );
+        // A candidate must remain unchanged across both observations.
+        const draft = commandBox.value;
+        detector.reset();
+        const first = detector.scan(adapter.rawBlocks(), session);
+        if (first.status !== 'stabilizing') {
+            const errors = {
+                ambiguous:'当前会话有多条候选指令，已拒绝执行。请暂停 Turbo，重新启动并发送新握手。',
+                unverified:'无法核实回复来源、可见性或时间，请检查助手的完整回复。',
+                invalid:'请核对指令 ID、参数和序号。下一条序号应为 ' + (session.sequence + 1) + '。',
+                waiting:'未找到本会话的新指令。请确认助手使用了最新握手中的会话 ID 和 JSON 代码块。'
+            };
+            throw new Error(errors[first.status] || '请重新核对指令。');
         }
 
-        if (candidates.size !== 1) {
-            throw new Error(
-                candidates.size === 0
-                    ? '未找到有效指令，请手动粘贴'
-                    : '发现多个候选指令，请手动选择'
-            );
+        await controller.delay(detector.stableMs);
+        if (controller.session !== session || !controller.sameContext() ||
+            controller.busy || commandBox.value !== draft || adapter.generating()) {
+            throw new Error('会话或输入已变化，请重新识别。');
         }
-
-        commandBox.value = JSON.stringify(
-            candidates.values().next().value,
-            null,
-            2
-        );
+        const candidate = detector.scan(adapter.rawBlocks(), session);
+        if (candidate.status !== 'ready') {
+            throw new Error('指令发生变化或来源不明，请重新核对。');
+        }
+        commandBox.value = JSON.stringify(candidate.command, null, 2);
+        recognized = commandBox.value;
 
         status.textContent =
             '候选指令已识别，请人工核对来源及参数。';
@@ -282,6 +315,14 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             throw new Error('拒绝执行历史指令');
         }
 
+        if (commandBox.value === recognized) {
+            const current = detector.scan(adapter.rawBlocks(), controller.session);
+            if (current.status !== 'ready' ||
+                JSON.stringify(current.command, null, 2) !== recognized) {
+                throw new Error('候选指令已变化或无法核实，请重新识别。');
+            }
+        }
+
         const output =
             await controller.executeAssisted(command, {
                 confirmPreviousDelivery:
@@ -293,9 +334,19 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
         }
     });
 
-    action('确认送达 / 恢复会话', async () => {
+    const review = action('确认送达 / 恢复会话', async () => {
         if (!controller.pending) {
             throw new Error('没有待确认结果');
+        }
+        if (!controller.sameContext()) {
+            throw new Error('请返回原聊天和项目核对结果。');
+        }
+        if (controller.session?.state === 'STOPPED') {
+            if (confirm('请先自行保留所需内容。解除待确认状态？不会发送结果或标记送达。')) {
+                controller.dismissStoppedResult();
+                review.textContent = '确认送达 / 恢复会话';
+            }
+            return;
         }
 
         const recovering =
@@ -327,25 +378,29 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
     });
 
     action('复制执行结果', () => {
-        if (!resultBox.value) {
-            throw new Error('没有执行结果');
+        if (!resultBox.value || !controller.sameContext()) {
+            throw new Error('当前聊天和项目没有可复制的执行结果');
         }
 
         GM_setClipboard(resultBox.value);
     });
 
     action('暂停 Turbo', () => {
-        controller.pause('用户暂停');
+        controller.pause('已暂停，保留后端授权。处理完待确认结果后可重新启动并发送新握手。');
     });
 
-    action('停止后端授权', async () => {
+    action('停止后端授权（需在本机重新授权）', async () => {
+        const page = location.pathname;
+        const pid = getProjectId();
         const result = await controller.stop();
 
         if (result.status !== 'stopped') {
             throw new Error('后端停止状态未确认');
         }
 
-        status.textContent = '后端授权已停止';
+        status.textContent = grantMessages[getLanguage()].stopped;
+        if (page === location.pathname && pid === getProjectId()) onGrantStopped();
+        if (controller.pending) review.textContent = '已审阅结果 / 结束处理';
     });
 
     document.addEventListener('keydown', event => {

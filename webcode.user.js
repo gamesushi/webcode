@@ -2,8 +2,10 @@
 // ==UserScript==
 // @name         WebCode
 // @namespace    local.webagent
-// @version      0.4.1.1
+// @version      0.4.1.4
 // @match        https://chatgpt.com/*
+// @match        https://gemini.google.com/app*
+// @match        https://gemini.google.com/u/*/app*
 // @run-at       document-idle
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
@@ -340,7 +342,7 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = { CommandDetector };
 }
 
-class ChatGPTAdapter {
+class BrowserAdapter {
     constructor({
         doc = document,
         panel = null
@@ -360,71 +362,14 @@ class ChatGPTAdapter {
         return el.getBoundingClientRect().height > 0;
     }
 
-    unique(selector) {
+    unique(selector, scope = this.doc) {
         const matches = Array.from(
-            this.doc.querySelectorAll(selector)
+            scope.querySelectorAll(selector)
         ).filter(el => this.visible(el));
 
         return matches.length === 1
             ? matches[0]
             : null;
-    }
-
-    composer() {
-        const selectors = [
-            '#prompt-textarea',
-            '.ProseMirror[contenteditable="true"][role="textbox"]',
-            '[role="textbox"][contenteditable="true"]'
-        ];
-
-        for (const selector of selectors) {
-            const matches = Array.from(
-                this.doc.querySelectorAll(selector)
-            ).filter(el =>
-                this.visible(el) &&
-                !el.disabled &&
-                !el.readOnly
-            );
-
-            if (matches.length > 1) return null;
-            if (matches.length === 1) return matches[0];
-        }
-
-        return null;
-    }
-
-    sendButton() {
-        const selector = [
-            'button[data-testid="send-button"]',
-            'button[aria-label="发送"][type="submit"]',
-            'button[aria-label="Send"][type="submit"]',
-            'button[aria-label="Send message"][type="submit"]',
-            'button[aria-label="送信"][type="submit"]'
-        ].join(',');
-
-        const button = this.unique(selector);
-
-        if (!button ||
-            button.disabled ||
-            button.getAttribute('aria-disabled') === 'true') {
-            return null;
-        }
-
-        return button;
-    }
-
-    generating() {
-        const selector = [
-            'button[data-testid="stop-button"]',
-            'button[aria-label="停止生成"]',
-            'button[aria-label="Stop generating"]',
-            'button[aria-label="Stop streaming"]',
-            'button[aria-label="生成を停止"]'
-        ].join(',');
-
-        return Array.from(
-            this.doc.querySelectorAll(selector)
-        ).some(el => this.visible(el));
     }
 
     composerText() {
@@ -496,6 +441,12 @@ class ChatGPTAdapter {
 
         editor.focus({preventScroll: true});
 
+        const focused = () => !('activeElement' in this.doc) || this.doc.activeElement === editor;
+        if (!focused() ||
+            this.composer() !== editor || this.normalize(this.composerText()) || this.generating()) {
+            throw new Error('Composer changed during focus');
+        }
+
         if (editor.tagName === 'TEXTAREA') {
             const win = this.doc.defaultView;
 
@@ -542,6 +493,7 @@ class ChatGPTAdapter {
                 current !== null &&
                 !this.normalize(current) &&
                 this.composer() === editor &&
+                focused() &&
                 !this.generating()) {
 
                 this.doc.execCommand(
@@ -581,46 +533,6 @@ class ChatGPTAdapter {
         return true;
     }
 
-    turns() {
-        return Array.from(
-            this.doc.querySelectorAll('[data-turn-key]')
-        );
-    }
-
-    snapshot() {
-        this.baseline = new Set(
-            this.turns()
-                .map(el => el.getAttribute('data-turn-key'))
-                .filter(Boolean)
-        );
-
-        return this.baseline.size;
-    }
-
-    rawBlocks() {
-        return Array.from(
-            this.doc.querySelectorAll('pre code')
-        ).filter(el =>
-            !this.panel?.contains(el)
-        ).map(el => {
-            const turn = el.closest('[data-turn-key]');
-
-            const messageId =
-                turn?.getAttribute('data-turn-key') || '';
-
-            return {
-                text: el.textContent,
-                messageId,
-                source: 'unknown',
-                complete: false,
-                fresh: Boolean(
-                    messageId &&
-                    !this.baseline.has(messageId)
-                )
-            };
-        });
-    }
-
     diagnostics() {
         return {
             turns: this.turns().length,
@@ -633,8 +545,231 @@ class ChatGPTAdapter {
     }
 }
 
+class ChatGPTAdapter extends BrowserAdapter {
+    bindingKey(path) {
+        const id = path.match(/\/c\/([a-zA-Z0-9-]+)(?:\/|$)/)?.[1];
+        return id ? 'wc.project.chat.' + id : null;
+    }
+
+    composer() {
+        const selectors = [
+            '#prompt-textarea',
+            '.ProseMirror[contenteditable="true"][role="textbox"]',
+            '[role="textbox"][contenteditable="true"]'
+        ];
+
+        for (const selector of selectors) {
+            const matches = Array.from(
+                this.doc.querySelectorAll(selector)
+            ).filter(el =>
+                this.visible(el) &&
+                !el.disabled &&
+                !el.readOnly
+            );
+
+            if (matches.length > 1) return null;
+            if (matches.length === 1) return matches[0];
+        }
+
+        return null;
+    }
+
+    sendButton() {
+        const selector = [
+            'button[data-testid="send-button"]',
+            'button[aria-label="发送"][type="submit"]',
+            'button[aria-label="Send"][type="submit"]',
+            'button[aria-label="Send message"][type="submit"]',
+            'button[aria-label="送信"][type="submit"]'
+        ].join(',');
+
+        const button = this.unique(selector);
+
+        if (!button ||
+            button.disabled ||
+            button.getAttribute('aria-disabled') === 'true') {
+            return null;
+        }
+
+        return button;
+    }
+
+    generating() {
+        const selector = [
+            'button[data-testid="stop-button"]',
+            'button[aria-label="停止生成"]',
+            'button[aria-label="Stop generating"]',
+            'button[aria-label="Stop streaming"]',
+            'button[aria-label="生成を停止"]'
+        ].join(',');
+
+        return Array.from(
+            this.doc.querySelectorAll(selector)
+        ).some(el => this.visible(el));
+    }
+
+    turns() {
+        return Array.from(
+            this.doc.querySelectorAll('[data-turn-key]')
+        );
+    }
+
+    snapshot() {
+        this.baseline = new Set(
+            this.turns()
+                .map(el => el.getAttribute('data-turn-key'))
+                .filter(Boolean)
+        );
+        for (const attr of ['data-message-id', 'data-response-body']) {
+            for (const el of this.doc.querySelectorAll('[' + attr + ']')) {
+                const id = el.getAttribute(attr);
+                if (id) this.baseline.add(id);
+            }
+        }
+
+        return this.baseline.size;
+    }
+
+    rawBlocks() {
+        const idle = !this.generating();
+        return Array.from(
+            this.doc.querySelectorAll('pre code')
+        ).filter(el =>
+            !this.panel?.contains(el)
+        ).map(el => {
+            const turn = el.closest('[data-turn-key]');
+
+            const message = el.closest('[data-message-author-role]');
+            const role = message?.getAttribute('data-message-author-role');
+            let source = ['assistant', 'user'].includes(role) ? role : 'unknown';
+            const turnId = turn?.getAttribute('data-turn-key');
+            let messageId = message?.getAttribute('data-message-id') || turnId || '';
+
+            // New ChatGPT markup omits the legacy role. Require the complete
+            // final-answer chain within this turn. Never override an explicit role.
+            if (!message && turnId) {
+                const body = el.closest('[data-response-body]');
+                const id = body?.getAttribute('data-response-body');
+                const final = el.closest('[data-chatgpt-assistant-response][data-final-response]');
+                const answer = el.closest('[data-turn-response="answer"]');
+                if (id && final && answer &&
+                    body.closest('[data-chatgpt-assistant-response][data-final-response]') === final &&
+                    final.closest('[data-turn-response="answer"]') === answer &&
+                    answer.closest('[data-turn-key]') === turn) {
+                    source = 'assistant';
+                    messageId = id;
+                }
+            }
+
+            return {
+                text: el.textContent,
+                messageId,
+                source,
+                complete: source === 'assistant' && idle && this.visible(el),
+                fresh: Boolean(
+                    messageId &&
+                    !this.baseline.has(turnId) &&
+                    !this.baseline.has(messageId)
+                )
+            };
+        });
+    }
+}
+
+class GeminiAdapter extends BrowserAdapter {
+    bindingKey(path) {
+        const match = path.match(/^\/(?:u\/(\d+)\/)?app\/([a-f0-9]{16})\/?$/i);
+        return match ? 'wc.project.gemini.' + (match[1] || 'default') + '.' + match[2] : null;
+    }
+
+    visible(el) {
+        return super.visible(el) && !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
+            el.checkVisibility?.({visibilityProperty: true, opacityProperty: true}) !== false;
+    }
+
+    composer() {
+        const editor = this.unique('input-area-v2 rich-textarea .ql-editor[contenteditable="true"][role="textbox"]');
+        if (!editor || editor.closest('[aria-disabled="true"], [aria-readonly="true"], fieldset:disabled')) {
+            return null;
+        }
+        // An attachment or embedded chip can be present even with empty innerText.
+        const area = editor.closest('input-area-v2');
+        if (!area || area.querySelector('.file-preview-container, .new-file-preview-container, .ql-editor [contenteditable="false"], .ql-editor img')) {
+            return null;
+        }
+        return editor;
+    }
+
+    sendButton() {
+        const area = this.composer()?.closest('input-area-v2');
+        if (!area) return null;
+        const button = this.unique('[data-test-id="send-button-container"] button, button.send-button', area);
+        if (!button || button.disabled || button.closest('[aria-disabled="true"]')) return null;
+        // Gemini reuses the send control to stop generation.
+        const label = button.getAttribute('aria-label')?.trim();
+        return /^(Send( message| prompt)?|发送(消息)?|傳送(訊息)?|送信|メッセージを送信)$/i.test(label)
+            ? button : null;
+    }
+
+    generating() {
+        const selector = [
+            'input-area-v2 .send-button.stop', 'input-area-v2 button.stop',
+            'input-area-v2 button[aria-label^="Stop" i]', 'input-area-v2 button[aria-label*="停止"]',
+            'input-area-v2 button[aria-label*="中止"]', 'model-response[aria-busy="true"]',
+            'model-response .result-streaming'
+        ].join(',');
+        return Array.from(this.doc.querySelectorAll(selector)).some(el => this.visible(el));
+    }
+
+    turns() {
+        return Array.from(this.doc.querySelectorAll('.conversation-container'));
+    }
+
+    snapshot() {
+        this.baseline = new Set(this.turns().map(turn => turn.id).filter(Boolean));
+        return this.baseline.size;
+    }
+
+    rawBlocks() {
+        const idle = !this.generating();
+        const turns = new Map();
+        for (const turn of this.turns()) {
+            if (turn.id) turns.set(turn.id, turns.has(turn.id) ? null : turn);
+        }
+        return Array.from(this.doc.querySelectorAll('pre code, code-block code'))
+            .filter(el => !this.panel?.contains(el))
+            .map(el => {
+                const turn = el.closest('.conversation-container');
+                const messageId = turn?.id || '';
+                const model = el.closest('model-response');
+                const body = el.closest('.presented-response-container message-content .markdown');
+                const user = el.closest('user-query, .user-query-container');
+                const excluded = el.closest('model-thoughts, thinking-overlay, [contenteditable="true"]');
+                const verified = !user && !excluded && model && body && turn &&
+                    turns.get(messageId) === turn &&
+                    body.closest('model-response') === model &&
+                    model.closest('.conversation-container') === turn;
+                return {
+                    text: el.textContent,
+                    messageId,
+                    source: user ? 'user' : verified ? 'assistant' : 'unknown',
+                    complete: Boolean(verified && idle && this.visible(el)),
+                    fresh: Boolean(messageId && !this.baseline.has(messageId))
+                };
+            });
+    }
+}
+
+function createChatAdapter({hostname, pathname}, options) {
+    if (hostname === 'chatgpt.com') return new ChatGPTAdapter(options);
+    if (hostname === 'gemini.google.com' && /^\/(?:u\/\d+\/)?app(?:\/|$)/.test(pathname)) {
+        return new GeminiAdapter(options);
+    }
+    return null;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { ChatGPTAdapter };
+    module.exports = { ChatGPTAdapter, GeminiAdapter, createChatAdapter };
 }
 
 class BridgeError extends Error {
@@ -761,7 +896,16 @@ class BridgeClient {
 
         const status = response.status;
 
-        if (status === 401) {
+        // Bridge 0.4.1.0 uses 403 for both authentication and approval.
+        let reason;
+        if (status === 403) {
+            try {
+                reason = JSON.parse(response.responseText)?.error;
+            } catch {
+                // Fall back to a generic denial without displaying response data.
+            }
+        }
+        if (status === 401 || reason === 'Unauthorized') {
             throw new BridgeError(
                 'Invalid or expired token',
                 'AUTH'
@@ -769,6 +913,9 @@ class BridgeClient {
         }
 
         if (status === 403) {
+            if (reason === 'Local approval denied') {
+                throw new BridgeError('Local approval denied', 'APPROVAL_DENIED');
+            }
             throw new BridgeError(
                 'Operation requires approval',
                 'APPROVAL_REQUIRED'
@@ -870,7 +1017,7 @@ class BridgeClient {
         }
     }
 
-    async execute(command, automatic = false) {
+    async execute(command, automatic = false, expectedProject = null) {
         this.validateCommand(command);
 
         if (typeof automatic !== 'boolean') {
@@ -891,6 +1038,9 @@ class BridgeClient {
 
         try {
             const pid = this.projectId();
+            if (expectedProject && pid !== expectedProject) {
+                throw new BridgeError('Execution binding changed', 'PROJECT');
+            }
             const payload = {
                 ...(pid ? {project_id: pid} : {}),
                 type: 'webagent.command',
@@ -948,16 +1098,24 @@ class BridgeClient {
         }
     }
 
-    async executeAutomatic(command) {
-        return this.execute(command, true);
+    async executeAutomatic(command, expectedProject = null) {
+        return this.execute(command, true, expectedProject);
     }
 
-    async stopTurbo() {
-        return this.request(
+    async stopTurbo(expectedProject = null) {
+        const pid = this.projectId();
+        if (expectedProject && pid !== expectedProject) {
+            throw new BridgeError('Stop binding changed', 'PROJECT');
+        }
+        const result = await this.request(
             'POST',
             '/turbo/stop',
-            this.projectId() ? {project_id: this.projectId()} : {}
+            pid ? {project_id: pid} : {}
         );
+        if (pid && result.project_id !== pid) {
+            throw new BridgeError('Stop project mismatch', 'PROJECT');
+        }
+        return result;
     }
 
     formatResult(result) {
@@ -1190,6 +1348,7 @@ class TurboController {
         diagnostics = null,
         createSession,
         confirmCommand,
+        confirmResult = () => false,
         onStatus = () => {},
         onResult = () => {},
         getPage = () => location.href,
@@ -1208,6 +1367,7 @@ class TurboController {
         this.client = client;
         this.createSession = createSession;
         this.confirmCommand = confirmCommand;
+        this.confirmResult = confirmResult;
         this.onStatus = onStatus;
         this.onResult = onResult;
         this.getPage = getPage;
@@ -1272,6 +1432,18 @@ class TurboController {
         this.onStatus(message, this.status());
     }
 
+    static grantIssue(health) {
+        if (health.mode !== 'turbo') return 'mode';
+        const grant = health.turbo;
+        if (!grant) return 'missing';
+        if (typeof grant.active !== 'boolean' ||
+            !Number.isInteger(grant.remaining) || grant.remaining < 0 ||
+            !Number.isInteger(grant.expires_in) || grant.expires_in < 0) return 'invalid';
+        if (!grant.remaining) return 'exhausted';
+        if (!grant.expires_in) return 'expired';
+        return grant.active ? null : 'stopped';
+    }
+
     async start() {
         if (this.busy || this.session?.active()) {
             throw new Error('Controller already active');
@@ -1285,25 +1457,23 @@ class TurboController {
         const epoch = ++this.epoch;
 
         try {
+            const page = this.getPage();
             const health = await this.client.health();
 
-            if (epoch !== this.epoch) {
+            if (epoch !== this.epoch || page !== this.getPage() ||
+                (health.project_id && this.client.projectId() !== health.project_id)) {
                 throw new Error('Startup cancelled');
             }
 
-            if (health.mode !== 'turbo' ||
-                !health.turbo?.active) {
-                throw new Error('Backend Turbo is unavailable');
+            const issue = TurboController.grantIssue(health);
+            if (issue) {
+                const error = new Error('Turbo grant: ' + issue);
+                error.grantIssue = issue;
+                throw error;
             }
 
             const remaining = health.turbo.remaining;
             const expiresIn = health.turbo.expires_in;
-
-            if (!Number.isFinite(remaining) ||
-                !Number.isFinite(expiresIn) ||
-                remaining < 1 || expiresIn < 1) {
-                throw new Error('Backend authorization expired');
-            }
 
             this.session = this.createSession({
                 maxSteps: Math.min(
@@ -1318,7 +1488,7 @@ class TurboController {
 
             this.project = health.project;
             this.projectId = health.project_id || null;
-            this.page = this.getPage();
+            this.page = page;
 
             this.session.start();
             this.log('INFO', 'session.start');
@@ -1347,7 +1517,7 @@ class TurboController {
             throw new Error('Session unavailable');
         }
 
-        if (this.getPage() !== this.page ||
+        if (!this.sameContext() ||
             !this.session.active()) {
             this.pause('Session changed or expired');
             throw new Error('Session unavailable');
@@ -1358,11 +1528,20 @@ class TurboController {
         this.notify('WAITING');
     }
 
+    sameContext() {
+        try {
+            return this.getPage() === this.page &&
+                (!this.projectId || this.client.projectId() === this.projectId);
+        } catch {
+            // A missing or revoked binding cannot identify the original project.
+            return false;
+        }
+    }
+
     ensureCurrent(epoch) {
         if (epoch !== this.epoch ||
             !this.session ||
-            this.getPage() !== this.page ||
-            (this.projectId && typeof this.client.projectId === 'function' && this.client.projectId() !== this.projectId) ||
+            !this.sameContext() ||
             ['PAUSED', 'STOPPED', 'COMPLETED']
                 .includes(this.session.state) ||
             this.session.clock() >= this.session.deadline) {
@@ -1427,8 +1606,7 @@ class TurboController {
 
             if (health.project !== this.project ||
                 (this.projectId && health.project_id !== this.projectId) ||
-                health.mode !== 'turbo' ||
-                !health.turbo?.active) {
+                TurboController.grantIssue(health)) {
                 throw new Error('Backend authorization changed');
             }
 
@@ -1460,16 +1638,7 @@ class TurboController {
             if (
                 latestHealth.project !== this.project ||
                 (this.projectId && latestHealth.project_id !== this.projectId) ||
-                latestHealth.mode !== 'turbo' ||
-                !latestHealth.turbo?.active ||
-                !Number.isFinite(
-                    latestHealth.turbo.remaining
-                ) ||
-                latestHealth.turbo.remaining < 1 ||
-                !Number.isFinite(
-                    latestHealth.turbo.expires_in
-                ) ||
-                latestHealth.turbo.expires_in < 1
+                TurboController.grantIssue(latestHealth)
             ) {
                 throw new Error(
                     'Backend authorization changed after approval'
@@ -1520,7 +1689,7 @@ class TurboController {
 
             try {
                 result =
-                    await this.client.executeAutomatic(approved);
+                    await this.client.executeAutomatic(approved, this.projectId);
             } catch (error) {
                 this.log('ERROR', 'backend.failure', {
                     elapsedMs: Date.now() - backendStarted
@@ -1566,6 +1735,10 @@ class TurboController {
                 throw new Error('Command failed; review result');
             }
 
+            if (await this.confirmResult(this.pending) !== true) {
+                throw new Error('Result retained for manual delivery');
+            }
+            this.ensureCurrent(epoch);
             this.session.returning();
             this.notify('RETURNING');
 
@@ -1683,9 +1856,25 @@ class TurboController {
         }
     }
 
+    dismissStoppedResult() {
+        if (this.busy || !this.pending || this.session?.state !== 'STOPPED' ||
+            !this.sameContext()) {
+            throw new Error('Stop the original session and review the result first');
+        }
+        this.pending = null;
+        this.pendingMeta = null;
+        this.notify('Result reviewed without confirming delivery');
+    }
+
     acknowledgeResult() {
         if (this.busy) {
             throw new Error('Controller is busy');
+        }
+        if (!this.pending || !this.sameContext() ||
+            this.pendingMeta?.session !== this.session?.id ||
+            this.pendingMeta.page !== this.page ||
+            this.pendingMeta.projectId !== this.projectId) {
+            throw new Error('Return to the original chat and project to review delivery');
         }
 
         this.pending = null;
@@ -1713,9 +1902,8 @@ class TurboController {
             session.seen.has(meta.commandId) &&
             this.project === meta.project &&
             (!this.projectId || meta.projectId === this.projectId) &&
-            (!this.projectId || typeof this.client.projectId !== 'function' || this.client.projectId() === this.projectId) &&
+            this.sameContext() &&
             this.page === meta.page &&
-            this.getPage() === meta.page &&
             session.clock() < session.deadline
         );
     }
@@ -1774,7 +1962,7 @@ class TurboController {
                 !this.pending ||
                 session.state !== 'PAUSED' ||
                 session.clock() >= session.deadline ||
-                this.getPage() !== meta.page ||
+                !this.sameContext() ||
                 health.project !== meta.project ||
                 (this.projectId && health.project_id !== this.projectId) ||
                 health.mode !== 'turbo' ||
@@ -1845,12 +2033,15 @@ class TurboController {
     }
 
     async stop() {
+        if (this.session && !this.sameContext()) {
+            throw new Error('Return to the original chat and project to stop Turbo');
+        }
         this.epoch++;
         this.session?.stop();
         this.log('INFO', 'session.stop');
         this.notify('STOPPED');
 
-        return this.client.stopTurbo();
+        return this.client.stopTurbo(this.projectId);
     }
 }
 
@@ -1858,7 +2049,35 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = { TurboController };
 }
 
-function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
+const grantMessages = {
+    zh: {
+        mode:'当前服务未开启 Turbo。请在本机启动 Turbo 并授权。',
+        missing:'当前项目没有 Turbo 授权。请在本机为此项目单独授权。',
+        stopped:'当前项目的 Turbo 授权已停止。请在本机重新授权后再启动会话。',
+        expired:'当前项目的 Turbo 授权已过期。请在本机重新授权。',
+        exhausted:'当前项目的 Turbo 次数已用完。请在本机重新授权。',
+        invalid:'无法核实 Turbo 授权，请检查 Bridge 版本和连接。'
+    },
+    en: {
+        mode:'Start Bridge in Turbo mode and grant access locally.',
+        missing:'This project needs a local Turbo grant.',
+        stopped:'Turbo was stopped for this project. Renew the grant locally.',
+        expired:'Turbo expired for this project. Renew the grant locally.',
+        exhausted:'No Turbo steps left for this project. Renew the grant locally.',
+        invalid:'Cannot verify Turbo. Check the Bridge version and connection.'
+    },
+    ja: {
+        mode:'ローカルで Bridge を Turbo モードで起動し、許可してください。',
+        missing:'このプロジェクトにはローカルで Turbo の許可が必要です。',
+        stopped:'このプロジェクトの Turbo は停止済みです。ローカルで再承認してください。',
+        expired:'Turbo の期限が切れました。ローカルで再承認してください。',
+        exhausted:'Turbo の残り回数がありません。ローカルで再承認してください。',
+        invalid:'Turbo を確認できません。Bridge のバージョンと接続を確認してください。'
+    }
+};
+
+function mountTurboPanel({body, adapter, BASE, getProjectId = () => null, getLanguage = () => 'zh',
+                          onGrantStopped = () => {}}) {
     const section = document.createElement('div');
 
     section.style.cssText = `
@@ -1878,7 +2097,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
 
     const status = document.createElement('div');
     status.style.cssText = `
-        color:#f4c56a;
+        color:var(--fg, #f4c56a);
         white-space:pre-wrap;
         font-size:12px;
     `;
@@ -1921,15 +2140,16 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             cursor:pointer;
         `;
 
-        el.addEventListener('click', async () => {
-            if (el.disabled) return;
+        el.addEventListener('click', async event => {
+            if (!event.isTrusted || el.disabled) return;
             el.disabled = true;
 
             try {
                 await handler();
             } catch (error) {
-                status.textContent =
-                    '错误：' + error.message;
+                status.textContent = error.grantIssue
+                    ? grantMessages[getLanguage()][error.grantIssue]
+                    : '错误：' + error.message;
             } finally {
                 el.disabled = false;
             }
@@ -1948,12 +2168,8 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
         true
     );
 
-    const adapter = new ChatGPTAdapter({
-        doc: document,
-        panel
-    });
-
     const detector = new CommandDetector();
+    let recognized = null;
 
     const client = new BridgeClient({
         baseURL: BASE,
@@ -1972,6 +2188,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
         diagnostics,
         adapter,
         client,
+        getPage: () => location.pathname,
         createSession: options =>
             new TurboSession(options),
 
@@ -2009,8 +2226,17 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             return confirm(sections.join('\n'));
         },
 
+        confirmResult: text => confirm(
+            '请检查结果中是否包含敏感信息。确认后将填入并发送到当前聊天。\n' +
+            '取消会保留结果并暂停，可手动处理。\n\n' + text
+        ),
+
         onStatus(message, state) {
             const s = state.session;
+            if (!state.busy && !state.pending && (!s || ['STOPPED','COMPLETED'].includes(s.state))) {
+                status.textContent = message;
+                return;
+            }
 
             status.textContent = [
                 message,
@@ -2032,6 +2258,13 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
     });
 
     action('启动 Turbo / 复制握手消息', async () => {
+        if (!adapter.bindingKey(location.pathname)) {
+            throw new Error('请先建立有固定地址的聊天并绑定项目，再启动 Turbo。');
+        }
+        if (controller.pending) throw new Error('请先核对并处理上次执行结果。');
+        if (controller.session?.active()) {
+            throw new Error('会话已启动。请识别当前回复。如需新握手，先点“暂停 Turbo”，无需停止后端授权。');
+        }
         if (!confirm(
             '启动 Turbo Assisted？\n' +
             '每条指令仍需人工确认。' +
@@ -2040,18 +2273,21 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
 
         const info = await controller.start();
 
+        resultBox.value = '';
+        commandBox.value = '';
+        recognized = null;
         detector.snapshot(adapter.rawBlocks());
 
         const handshake = [
             '启动 WebAgent Bridge Turbo Assisted 会话。',
             '当前会话 ID：' + info.session,
-            '当前项目：' + info.project,
             '最大执行次数：' + info.maxSteps,
             '',
             '请使用 webagent.command JSON 协议。',
             '每条指令必须包含 type、session、seq、id、argv。',
             'session 必须等于当前会话 ID。',
             'seq 从 1 开始，每次执行后递增。',
+            '每条指令使用新的唯一 id，不要复用历史会话的 id。',
             '每轮只输出一个待执行的 JSON 代码块。',
             '只使用后端已授权的结构化操作。',
             '不要请求凭证、任意 Shell 或外部路径。',
@@ -2070,7 +2306,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             '握手消息已复制，请粘贴到聊天框发送。';
     });
 
-    action('识别当前会话指令', () => {
+    action('识别当前会话指令', async () => {
         const session = controller.session;
 
         if (!session?.active() ||
@@ -2078,7 +2314,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             throw new Error('没有可用会话');
         }
 
-        if (location.href !== controller.page) {
+        if (!controller.sameContext()) {
             controller.pause('聊天页面已切换');
             throw new Error('聊天页面已切换');
         }
@@ -2087,43 +2323,31 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             throw new Error('请等待 AI 回复完成');
         }
 
-        const candidates = new Map();
-
-        for (const block of adapter.rawBlocks()) {
-            const cmd = detector.parse(block.text);
-
-            if (!cmd ||
-                cmd.session !== session.id ||
-                detector.baseline.has(cmd.id) ||
-                session.seen.has(cmd.id)) {
-                continue;
-            }
-
-            try {
-                session.validate(cmd);
-            } catch {
-                continue;
-            }
-
-            candidates.set(
-                JSON.stringify(cmd),
-                cmd
-            );
+        // A candidate must remain unchanged across both observations.
+        const draft = commandBox.value;
+        detector.reset();
+        const first = detector.scan(adapter.rawBlocks(), session);
+        if (first.status !== 'stabilizing') {
+            const errors = {
+                ambiguous:'当前会话有多条候选指令，已拒绝执行。请暂停 Turbo，重新启动并发送新握手。',
+                unverified:'无法核实回复来源、可见性或时间，请检查助手的完整回复。',
+                invalid:'请核对指令 ID、参数和序号。下一条序号应为 ' + (session.sequence + 1) + '。',
+                waiting:'未找到本会话的新指令。请确认助手使用了最新握手中的会话 ID 和 JSON 代码块。'
+            };
+            throw new Error(errors[first.status] || '请重新核对指令。');
         }
 
-        if (candidates.size !== 1) {
-            throw new Error(
-                candidates.size === 0
-                    ? '未找到有效指令，请手动粘贴'
-                    : '发现多个候选指令，请手动选择'
-            );
+        await controller.delay(detector.stableMs);
+        if (controller.session !== session || !controller.sameContext() ||
+            controller.busy || commandBox.value !== draft || adapter.generating()) {
+            throw new Error('会话或输入已变化，请重新识别。');
         }
-
-        commandBox.value = JSON.stringify(
-            candidates.values().next().value,
-            null,
-            2
-        );
+        const candidate = detector.scan(adapter.rawBlocks(), session);
+        if (candidate.status !== 'ready') {
+            throw new Error('指令发生变化或来源不明，请重新核对。');
+        }
+        commandBox.value = JSON.stringify(candidate.command, null, 2);
+        recognized = commandBox.value;
 
         status.textContent =
             '候选指令已识别，请人工核对来源及参数。';
@@ -2142,6 +2366,14 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
             throw new Error('拒绝执行历史指令');
         }
 
+        if (commandBox.value === recognized) {
+            const current = detector.scan(adapter.rawBlocks(), controller.session);
+            if (current.status !== 'ready' ||
+                JSON.stringify(current.command, null, 2) !== recognized) {
+                throw new Error('候选指令已变化或无法核实，请重新识别。');
+            }
+        }
+
         const output =
             await controller.executeAssisted(command, {
                 confirmPreviousDelivery:
@@ -2153,9 +2385,19 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
         }
     });
 
-    action('确认送达 / 恢复会话', async () => {
+    const review = action('确认送达 / 恢复会话', async () => {
         if (!controller.pending) {
             throw new Error('没有待确认结果');
+        }
+        if (!controller.sameContext()) {
+            throw new Error('请返回原聊天和项目核对结果。');
+        }
+        if (controller.session?.state === 'STOPPED') {
+            if (confirm('请先自行保留所需内容。解除待确认状态？不会发送结果或标记送达。')) {
+                controller.dismissStoppedResult();
+                review.textContent = '确认送达 / 恢复会话';
+            }
+            return;
         }
 
         const recovering =
@@ -2187,25 +2429,29 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
     });
 
     action('复制执行结果', () => {
-        if (!resultBox.value) {
-            throw new Error('没有执行结果');
+        if (!resultBox.value || !controller.sameContext()) {
+            throw new Error('当前聊天和项目没有可复制的执行结果');
         }
 
         GM_setClipboard(resultBox.value);
     });
 
     action('暂停 Turbo', () => {
-        controller.pause('用户暂停');
+        controller.pause('已暂停，保留后端授权。处理完待确认结果后可重新启动并发送新握手。');
     });
 
-    action('停止后端授权', async () => {
+    action('停止后端授权（需在本机重新授权）', async () => {
+        const page = location.pathname;
+        const pid = getProjectId();
         const result = await controller.stop();
 
         if (result.status !== 'stopped') {
             throw new Error('后端停止状态未确认');
         }
 
-        status.textContent = '后端授权已停止';
+        status.textContent = grantMessages[getLanguage()].stopped;
+        if (page === location.pathname && pid === getProjectId()) onGrantStopped();
+        if (controller.pending) review.textContent = '已审阅结果 / 结束处理';
     });
 
     document.addEventListener('keydown', event => {
@@ -2319,7 +2565,7 @@ function mountTurboPanel({body, panel, BASE, getProjectId = () => null}) {
 }
 
 const WEBCODE_CSS = ":host{all:initial;position:fixed;bottom:18px;right:18px;z-index:2147483647;font:13px system-ui,sans-serif}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #7060e8;outline-offset:2px}.launcher{width:44px;height:44px;border:0;border-radius:13px;background:#7060e8;color:white;font-weight:800;font-size:19px;box-shadow:0 4px 16px #0003}.panel{--bg:#fff;--fg:#18181b;--line:#e4e4e7;--surface:#f4f4f5;width:min(360px,calc(100vw - 36px));max-height:calc(100dvh - 36px);overflow:auto;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 12px 40px #0003}.panel[data-theme=dark]{--bg:#18181b;--fg:#fafafa;--line:#3f3f46;--surface:#27272a}@media(prefers-color-scheme:dark){.panel[data-theme=auto]{--bg:#18181b;--fg:#fafafa;--line:#3f3f46;--surface:#27272a}}header,nav{display:flex;align-items:center;gap:8px}header{justify-content:space-between;font-size:18px}nav{margin:12px 0}nav button{flex:1}button,select,input:not([type=checkbox]){background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px}nav button[aria-pressed=true]{background:#7060e8;color:white}label{display:block;margin:10px 0 4px}input:not([type=checkbox]),select{width:100%}.connection{overflow-wrap:anywhere;margin:10px 0;color:var(--fg)}p{line-height:1.5}textarea{background:var(--surface)!important;color:var(--fg)!important;border-color:var(--line)!important}section button{background:var(--surface)!important;color:var(--fg)!important;border-color:var(--line)!important}nav button[aria-pressed=true]{background:#7060e8!important;color:white!important}\n:host{top:0;bottom:0;right:0;width:0;pointer-events:none}\n.launcher{position:fixed;right:0;top:45%;width:24px;height:48px;padding:0;border:0;border-radius:8px 0 0 8px;background:#7060e8;pointer-events:auto}\n.launcher svg{width:24px;height:24px;display:block}\n.panel{position:fixed;right:0;top:6px;bottom:6px;width:var(--wc-width,340px);max-height:none;overflow:auto;pointer-events:auto;border-radius:12px 0 0 12px;transform:translateX(0);transition:transform 180ms ease,visibility 180ms;visibility:visible}\n:host([data-layout=collapsed]) .panel{transform:translateX(calc(100% + 24px));visibility:hidden;pointer-events:none}\n.brand{display:flex;align-items:center;gap:6px;min-width:0}.brand svg{width:28px;height:28px;flex:none}header small{font-size:10px;opacity:.65}header button{flex:none}nav button{min-width:0;overflow-wrap:anywhere}\n.resize-grip{position:absolute;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;z-index:2}.resize-grip:hover,.resize-grip:focus-visible{background:#7060e8}.external-note{opacity:.75}\n@media(prefers-reduced-motion:reduce){.panel{transition:none}}\n\n.project-manager{border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0}.project-manager select{width:100%;font-size:12px}.project-note{font-size:11px;overflow-wrap:anywhere;opacity:.75}.project-actions{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.project-actions button{font-size:11px;padding:5px 7px}.project-manager input{margin:6px 0}.project-manager button{max-width:100%}\n";
-const WEBCODE_LOGO = "<svg xmlns=\"http://www.w3.org/2000/svg\"\n     viewBox=\"0 0 100 100\">\n  <rect x=\"4\" y=\"4\" width=\"92\" height=\"92\"\n        rx=\"23\" fill=\"#7060e8\"/>\n  <path d=\"M20 31 L30 65 L42 43 L53 65 L64 31\"\n        fill=\"none\" stroke=\"white\"\n        stroke-width=\"7\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\"/>\n  <path d=\"M69 66 H82\"\n        stroke=\"white\"\n        stroke-width=\"6\"\n        stroke-linecap=\"round\"/>\n</svg>\n";
+const WEBCODE_LOGO = ["svg", {"viewBox": "0 0 100 100"}, [["rect", {"x": "4", "y": "4", "width": "92", "height": "92", "rx": "23", "fill": "#7060e8"}, []], ["path", {"d": "M20 31 L30 65 L42 43 L53 65 L64 31", "fill": "none", "stroke": "white", "stroke-width": "7", "stroke-linecap": "round", "stroke-linejoin": "round"}, []], ["path", {"d": "M69 66 H82", "stroke": "white", "stroke-width": "6", "stroke-linecap": "round"}, []]]];
 // Edge workspace: no changes to the host page layout.
 class WebCodeLayout {
   constructor(host,panel,grip,onMode){
@@ -2348,6 +2594,14 @@ class WebCodeLayout {
 
 function mountWebCode() {
     const host = document.createElement('div');
+    const adapter = createChatAdapter(location, {doc:document, panel:host});
+    if (!adapter) return;
+    function logo([name, attributes, children]) {
+        const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+        for (const [attr, value] of Object.entries(attributes)) node.setAttribute(attr, value);
+        for (const child of children) node.append(logo(child));
+        return node;
+    }
     const root = host.attachShadow({mode:'closed'});
     const style = document.createElement('style');
     style.textContent = WEBCODE_CSS;
@@ -2360,9 +2614,9 @@ function mountWebCode() {
     };
     let lang=GM_getValue('wc.language',navigator.language.startsWith('zh')?'zh':navigator.language.startsWith('ja')?'ja':'en');
     if(!languages[lang]) lang='en';
-    const launcher=make('button','',root); launcher.innerHTML=WEBCODE_LOGO; launcher.className='launcher'; launcher.setAttribute('aria-label','Open WebCode');
+    const launcher=make('button','',root); launcher.append(logo(WEBCODE_LOGO)); launcher.className='launcher'; launcher.setAttribute('aria-label','Open WebCode');
     const panel=make('section','',root); panel.className='panel'; panel.hidden=true;
-    const grip=make('div','',panel);grip.className='resize-grip';grip.tabIndex=0;grip.setAttribute('role','separator');grip.setAttribute('aria-orientation','vertical');grip.setAttribute('aria-label','Resize WebCode');grip.setAttribute('aria-valuemin','280');grip.setAttribute('aria-valuemax','600');const header=make('header','',panel); const brand=make('span','',header);brand.className='brand';brand.innerHTML=WEBCODE_LOGO;make('strong','WebCode',brand); const close=make('button','×',header); close.setAttribute('aria-label','Close WebCode');
+    const grip=make('div','',panel);grip.className='resize-grip';grip.tabIndex=0;grip.setAttribute('role','separator');grip.setAttribute('aria-orientation','vertical');grip.setAttribute('aria-label','Resize WebCode');grip.setAttribute('aria-valuemin','280');grip.setAttribute('aria-valuemax','600');const header=make('header','',panel); const brand=make('span','',header);brand.className='brand';brand.append(logo(WEBCODE_LOGO));make('strong','WebCode',brand); const close=make('button','×',header); close.setAttribute('aria-label','Close WebCode');
     const connection=make('div','',panel); connection.className='connection';
     const nav=make('nav','',panel); const pages=[0,1,2].map(()=>make('div','',panel));
     const tabs=pages.map((p,i)=>{const b=make('button','',nav); b.onclick=()=>select(i); return b;});
@@ -2395,8 +2649,7 @@ function mountWebCode() {
     const debug=make('div','',settings); debug.hidden=!dev.checked;
     const BASE='http://127.0.0.1:8765';
     function bindingKey() {
-      const matched=location.pathname.match(/\/c\/([a-zA-Z0-9-]+)/);
-      return matched ? 'wc.project.chat.'+matched[1] : 'wc.project.newChat';
+      return adapter.bindingKey(location.pathname) || 'wc.project.newChat';
     }
     function getBinding() {
       const key=bindingKey();
@@ -2408,9 +2661,19 @@ function mountWebCode() {
         if(value) sessionStorage.setItem(key,value);else sessionStorage.removeItem(key);
       } else GM_setValue(key,value||'');
     }
-    const controller=mountTurboPanel({body:work,panel:host,BASE,getProjectId:getBinding});
     let registeredProjects=[];
+    let registryRequest=0;
     let lastPage=location.pathname;
+    function boundProjectId() {
+      const pid=getBinding();
+      if(!pid || pid!==picker.value || lastPage!==location.pathname ||
+          !registeredProjects.some(p=>p.id===pid)) {
+        throw new Error('Bind a registered project to this chat first.');
+      }
+      return pid;
+    }
+    const controller=mountTurboPanel({body:work,adapter,BASE,getProjectId:boundProjectId,
+      getLanguage:()=>lang, onGrantStopped:()=>{connection.textContent=grantMessages[lang].stopped;}});
     function canChangeBinding() {
       const state=controller.session?.state;
       return !controller.busy&&!controller.pending&&(!state||['IDLE','STOPPED','COMPLETED'].includes(state));
@@ -2428,26 +2691,38 @@ function mountWebCode() {
       renameProject.disabled=removeProject.disabled=!project;
     }
     async function refreshProjects() {
+      const request=++registryRequest;
       try {
-        registeredProjects=await controller.client.projects();
-        if(registeredProjects.length===1&&!getBinding())setBinding(registeredProjects[0].id);
+        const projects=await controller.client.projects();
+        if(request!==registryRequest)return false;
+        registeredProjects=projects;
         drawProjects();
-      } catch(e) {projectInfo.textContent='Project registry unavailable: '+e.message;}
+        return true;
+      } catch(e) {
+        if(request!==registryRequest)return false;
+        registeredProjects=[];
+        drawProjects();
+        projectInfo.textContent='Project registry unavailable: '+e.message;
+        connection.textContent=projectInfo.textContent;
+        return false;
+      }
     }
-    picker.onchange=()=>{
-      if(!canChangeBinding()){
-        projectInfo.textContent='Stop or complete the current Turbo session before switching projects.';
-        drawProjects();return;
+    picker.onchange=event=>{
+      if(!event.isTrusted || lastPage!==location.pathname || !canChangeBinding()){
+        drawProjects();
+        projectInfo.textContent=dialogText[lang].busy;
+        return;
       }
       setBinding(picker.value);
       drawProjects();
       connection.textContent=picker.value?'Project selected. Check connection.':'No project selected.';
     };
-    // Native dialogs keep text input out of the ChatGPT composer.
+    // Native dialogs keep text input out of the chat composer.
     addProject.onclick=async(event)=>{
       if(!event.isTrusted||addProject.disabled)return;
       if(!canChangeBinding()){projectInfo.textContent=dialogText[lang].busy;return;}
       const page=location.pathname;
+      const original=getBinding();
       const name=prompt(dialogText[lang].name,'')?.trim();
       if(!name)return;
       const rootPath=prompt(dialogText[lang].path,'')?.trim();
@@ -2457,24 +2732,36 @@ function mountWebCode() {
       addProject.disabled=true;projectInfo.textContent=dialogText[lang].approve;
       try {
         const added=await controller.client.addProject(name,rootPath);
-        await refreshProjects();
-        if(location.pathname===page&&canChangeBinding()){setBinding(added.project.id);drawProjects();}
+        if(await refreshProjects() && location.pathname===page && getBinding()===original &&
+            canChangeBinding() && registeredProjects.some(p=>p.id===added.project.id)){
+          setBinding(added.project.id);
+          drawProjects();
+          connection.textContent='Project selected. Check connection.';
+        }
       }
       catch(e){projectInfo.textContent='Project registration failed: '+e.message;}
       finally{addProject.disabled=false;}
     };
-    renameProject.onclick=async()=>{
-      if(!canChangeBinding())return;
+    renameProject.onclick=async(event)=>{
+      if(!event.isTrusted||!canChangeBinding()||lastPage!==location.pathname||picker.value!==getBinding())return;
       const pid=getBinding(),p=registeredProjects.find(x=>x.id===pid);if(!p)return;
       const proposed=prompt('New project name',p.name);if(!proposed||!proposed.trim())return;
       try{await controller.client.renameProject(pid,proposed.trim());await refreshProjects();}
       catch(e){projectInfo.textContent='Rename failed: '+e.message;}
     };
-    removeProject.onclick=async()=>{
-      if(!canChangeBinding())return;
+    removeProject.onclick=async(event)=>{
+      if(!event.isTrusted||!canChangeBinding()||lastPage!==location.pathname||picker.value!==getBinding())return;
+      const page=location.pathname;
       const pid=getBinding(),p=registeredProjects.find(x=>x.id===pid);if(!p)return;
       if(!confirm('Revoke local project authorization? Files will not be deleted.\n'+p.root))return;
-      try{await controller.client.removeProject(pid);setBinding(null);await refreshProjects();}
+      try{
+        await controller.client.removeProject(pid);
+        if(location.pathname===page&&getBinding()===pid&&canChangeBinding()){
+          setBinding(null);
+          connection.textContent='No project selected.';
+        }
+        await refreshProjects();
+      }
       catch(e){projectInfo.textContent='Remove failed: '+e.message;}
     };
     refreshProjectsButton.onclick=refreshProjects;
@@ -2497,11 +2784,37 @@ function mountWebCode() {
       if(proposed===null||!proposed.trim())return;
       if(!canChangeBinding())return;
       GM_setValue('token',proposed.trim());
+      registryRequest++;
       registeredProjects=[];
       drawProjects();
       connection.textContent=dialogText[lang].saved;
     };
-    connect.onclick=async()=>{if(!canChangeBinding()){connection.textContent=dialogText[lang].busy;return;}connect.disabled=true;try{await refreshProjects();if(!getBinding())throw new Error('Bind a project to this chat first');const h=await controller.client.health();connection.textContent=h.project+' · '+h.mode;select(0);}catch(e){connection.textContent='Connection failed: '+e.message;}finally{connect.disabled=false;}};
+    connect.onclick=async()=>{
+      if(!canChangeBinding()){connection.textContent=dialogText[lang].busy;return;}
+      const page=location.pathname;
+      connect.disabled=true;
+      try{
+        if(!await refreshProjects()||page!==location.pathname)return;
+        if(!picker.value){
+          connection.textContent='Select a project, then check connection again.';
+          select(0);
+          return;
+        }
+        const pid=boundProjectId();
+        const request=registryRequest;
+        const h=await controller.client.health();
+        if(page!==location.pathname||request!==registryRequest||pid!==getBinding())return;
+        const issue=TurboController.grantIssue(h);
+        connection.textContent=h.project+' · '+h.mode;
+        if(canChangeBinding())controller.notify(issue
+          ? grantMessages[lang][issue]
+          : ({zh:'Turbo 已授权，剩余次数 ',en:'Turbo steps remaining ',ja:'Turbo 残り回数 '})[lang]+h.turbo.remaining);
+        intro.hidden=true;
+        select(0);
+      }catch(e){
+        if(page===location.pathname)connection.textContent='Connection failed: '+e.message;
+      }finally{connect.disabled=false;}
+    };
     const external=make('p','',settings); external.className='external-note';
     const extra={en:{layout:'Panel mode',edge:'Auto-hide',pinned:'Pinned',pin:'Toggle pin',launch:'Open WebCode',auto:'Auto',docked:'Docked',floating:'Floating',drawer:'Drawer',blocked:'Docking unavailable',collapsed:'',light:'Light',dark:'Dark',notice:'Docking unavailable. Open floating panel instead?',external:'Use your native terminal alongside Chrome. Start the local Bridge as usual.'},zh:{layout:'面板模式',edge:'边缘自动隐藏',pinned:'固定浮动',pin:'切换固定',launch:'打开 WebCode',auto:'自动',docked:'停靠',floating:'浮动',drawer:'抽屉',blocked:'无法停靠',collapsed:'',light:'浅色',dark:'深色',notice:'无法安全停靠。是否改用浮动面板？',external:'请将原生终端与 Chrome 并排使用，照常启动本地 Bridge。'},ja:{layout:'パネルモード',edge:'自動非表示',pinned:'固定表示',pin:'固定切替',launch:'WebCode を開く',auto:'自動',docked:'ドッキング',floating:'フローティング',drawer:'ドロワー',blocked:'ドッキング不可',collapsed:'',light:'ライト',dark:'ダーク',notice:'ドッキングできません。フローティング表示に切り替えますか？',external:'Chrome と標準ターミナルを並べて、通常どおり Bridge を起動してください。'}};
     apply();select(0);document.body.append(host);layout.setOpen(layout.preference==='pinned');

@@ -1,106 +1,102 @@
 # WebCode
 
-A lightweight bridge connecting web-based AI assistants with local development environments through an authenticated local Python service and a Tampermonkey userscript.
+**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-## Current Version
-- Backend: 0.4.1.0
-- Browser client: 0.4.1.1 (Edge Workspace)
-- Current milestone: multi-project registry and per-conversation binding.
+WebCode connects web AI conversations to local development projects through an authenticated Python service and a Tampermonkey userscript. It supports ChatGPT and experimental Gemini web integration without a separate LLM API key.
 
-## Requirements
-- Python 3
-- Chrome or a compatible browser
-- Tampermonkey
-- Git recommended
+The workspace auto-hides at the right edge, with optional pinned mode. Use a native terminal alongside the browser. The integrated terminal experiment is deferred.
 
-## Quick Start
-1. Run python3 bridge.py --project /absolute/path/to/project --mode standard
-2. Run python3 build_webcode.py and install webcode.user.js in Tampermonkey.
-3. Open ChatGPT and use Settings → Set / update token. Paste the session token only in the native browser dialog, never in chat. The dialog shows plaintext.
-4. Click Check Connection in the bridge panel.
-5. Select the project binding for this ChatGPT conversation. See MULTIPROJECT.md.
-6. Provide prompt.txt to the AI assistant.
-7. Inspect the generated JSON command and explicitly confirm execution.
-8. Approve the command in the terminal when required.
-9. Review the returned result, fill the chat composer and manually submit it.
+## Current status
 
-## Approval Modes
-- strict: every new command requires terminal approval.
-- standard: only exact pwd, ls and ls -la commands are exempt from terminal approval.
-- Browser confirmation remains required.
+- Browser userscript **0.4.1.4 Alpha**, Python Bridge **0.4.1.0**.
+- ChatGPT supports saved conversations under `/c/…`.
+- Gemini support is experimental for ordinary saved conversations under `/app/<16-hex-digit ID>` and `/u/<number>/app/<ID>`. Temporary chats, shared links and Gem-specific routes are outside the supported workflow.
+- English, Chinese and Japanese workspace settings are available. Some project controls and Turbo messages still have incomplete translations.
 
-## Security
-The service binds to loopback and requires a random session token. Never share the token with the AI assistant. The project working directory is not a filesystem sandbox. Approved programs can access other files available to the local user. Review every command and its output. Avoid secrets and use a disposable worktree where practical. Output truncation occurs after capture. Timeouts may not terminate descendants. Do not use unattended automation.
+## Install and connect
 
-## Development
-Read [AGENTS.md](AGENTS.md), [HANDOFF.md](HANDOFF.md), [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md), and [MULTIPROJECT.md](MULTIPROJECT.md) before contributing. HANDOFF.md describes the current Codex transition and live acceptance checklist; keep documentation and tests synchronized with implementation.
+You need Python 3, Chrome or a compatible browser, and Tampermonkey. Git is recommended. The current build uses Python's standard library and vanilla JavaScript, with no npm dependencies.
 
-The supported installable artifact is webcode.user.js. The browser panel uses edge auto-hide by default; the integrated terminal experiment is deferred. Use your native terminal alongside Chrome.
+1. Clone this repository and enter its directory.
+
+   ```sh
+   git clone https://github.com/gamesushi/webcode.git
+   cd webcode
+   python3 build_webcode.py
+   ```
+
+2. Import [webcode.user.js](webcode.user.js) into Tampermonkey. This is the current installable script. Enable only one WebCode entry and allow the supported sites.
+3. Start Bridge in a native terminal, replacing the example with your project directory.
+
+   ```sh
+   python3 bridge.py --project /absolute/path/to/project --mode standard
+   ```
+
+4. Open [ChatGPT](https://chatgpt.com/) or [Gemini](https://gemini.google.com/app). Open WebCode Settings and choose **Set / update token**. Enter the terminal's session token only in the native dialog. It is visible in plaintext there. Never paste it into chat.
+5. Choose **Check connection**, select a project in Workspace even when only one is listed, then check again and verify the directory and service mode.
+
+Standard mode supports connection and registry checks in the current panel. Command execution uses Turbo Assisted and requires a local scoped grant. Follow the [isolated read-only walkthrough](MULTIPROJECT.md#chrome-acceptance) to try it.
+
+## Upgrade
+
+Preserve drafts and pending results, update the repository, rebuild, and replace the existing Tampermonkey entry with `webcode.user.js`. Confirm version 0.4.1.4 and reload the chat pages. Existing ChatGPT bindings and token storage are retained. Restarting Bridge creates a new token, which must be entered in the native dialog.
+
+## Turbo Assisted workflow
+
+1. Use a saved conversation with a stable URL. For a new Gemini chat, send a harmless greeting and wait for its permanent URL before selecting the project. Check that the selected project has an active Turbo grant.
+2. Start Turbo and review the copied handshake before sending. It omits the local root, but the default `bridge info` result can contain the absolute path. For a path-free test, request `bridge read README.md` in a disposable project with that exact grant.
+3. Wait for the assistant to finish. Expand the JSON code block and identify one fresh command. Recognition checks source, identity and stability over two seconds. If the page structure is unsupported, inspect the original reply before manually pasting the JSON.
+4. Check the project, sequence, unique request ID and every argument, then approve the command.
+5. Review the result for sensitive content. A separate confirmation allows insertion, verification and submission to the original chat. Cancelling pauses the session and retains the result. If the preview is truncated, cancel and read the full result in the panel.
+6. Verify that the result appeared in the conversation and confirm delivery. An empty editor alone does not prove delivery. If submission is uncertain, inspect the chat and draft before manually sending the retained result. Do not execute the command again just to resend its output.
+
+Pause and restart to create a new handshake when no result is pending. Stopping backend authorization revokes that project's grant across chats. Renew it locally before restarting. A new handshake or token update alone cannot restore the grant. Review and recover successful pending results in the original chat and project. To withhold a result, stop the grant and release the reviewed result without confirming delivery.
+
+## Projects and approvals
+
+Each chat requires an explicit project binding. Gemini bindings are separate from ChatGPT and include the numeric account path or default path. Check the binding after switching accounts. Both sites share the local Bridge token and registry. Conversations bound to the same project share its quota and revocation state.
+
+- `strict` requires terminal approval for every new command.
+- `standard` exempts only exact `pwd`, `ls` and `ls -la` commands from terminal approval.
+- `turbo` permits locally granted structured operations within exact paths, operation types, execution counts and expiration times. The browser still requires command approval and result review. Arbitrary shell commands are ineligible for automatic execution.
+
+Registering, renaming or removing projects through the browser requires local terminal approval. Removal revokes authorization and leaves project files in place. See [MULTIPROJECT.md](MULTIPROJECT.md) for configuration, routing and acceptance steps.
+
+## Structured operations
+
+| Command | Purpose |
+| --- | --- |
+| `bridge info` | Project information |
+| `bridge list [path]` | Bounded file listing |
+| `bridge read PATH` | UTF-8 text and SHA-256 |
+| `bridge create PATH CONTENT` | Create a new file exclusively |
+| `bridge replace PATH SHA256 CONTENT` | Replace a file after checking its expected hash |
+| `bridge patch PATH SHA256 OLD_TEXT NEW_TEXT` | Replace one exact, unique match after checking the hash |
+
+Writes require terminal approval unless explicitly covered by a scoped Turbo grant. Successful modifications preserve original content in the ignored backups directory. Backup restoration is not implemented, and concurrent external edits remain a limitation.
+
+## Security and limitations
+
+Bridge listens only on loopback and authenticates requests with a random token. Keep credentials, local registry files and backups out of Git and chat. Project routing is not an operating-system sandbox. Approved programs run with your local account's permissions. Review commands and outputs, and avoid unattended operation.
+
+DOM checks cannot prove message authenticity. Delivery acknowledgement remains manual. Refreshing can lose session state and pending results. Persistent history and cross-tab execution locks are incomplete. Output is truncated after capture, and timeouts may leave descendant processes running.
+
+## Validation and development
+
+The 0.4.1.4 automated suite passed **197 Node tests and 44 Python tests**, plus generated-script syntax and whitespace checks. The deferred terminal test emits a Python `forkpty` deprecation warning. Chrome inspection covered Gemini's new-chat editor and send control using an unsent draft. **Installation and a complete Gemini execution-and-delivery workflow remain unverified.** Follow [Gemini acceptance](MULTIPROJECT.md#gemini-acceptance). Historical ChatGPT results are recorded in [PROGRESS.md](PROGRESS.md).
+
+Read [AGENTS.md](AGENTS.md), [HANDOFF.md](HANDOFF.md), [ROADMAP.md](ROADMAP.md), [PROGRESS.md](PROGRESS.md) and [MULTIPROJECT.md](MULTIPROJECT.md) before contributing. Edit source files first, then rebuild the userscript.
+
+```sh
+python3 build_webcode.py
+node --check webcode.user.js
+node --test tests/*.test.cjs
+python3 -m unittest discover -s tests -v
+git diff --check
+```
+
+`browser/adapter.js` provides ChatGPT and Gemini adapters. The session, detector, client, controller, panel and diagnostics modules handle the shared workflow. `browser/ui/` contains the workspace. `bridge.py` and `project_registry.py` provide the local service and routing, with structured operations in `security.py`, `operations.py`, `editor.py` and `turbo.py`.
 
 ## License
-Not yet selected.
 
-## Structured project operations
-
-Current backend: 0.4.1.0.
-
-- `bridge info`: project information.
-- `bridge list [path]`: bounded project file listing.
-- `bridge read PATH`: UTF-8 content and SHA-256.
-- `bridge create PATH CONTENT`: exclusive file creation.
-- `bridge replace PATH SHA256 CONTENT`: full replacement.
-- `bridge patch PATH SHA256 OLD_TEXT NEW_TEXT`: exact unique text replacement.
-
-Structured writes require local terminal approval unless explicitly authorized by a scoped Turbo policy. Existing files require an expected SHA-256. Successful modifications preserve original content in the ignored backups directory. Backup restoration is not yet implemented. Concurrent external edits remain a limitation. The working directory is not a security sandbox.
-
-
-## Turbo Assisted Mode
-
-Turbo Assisted supports scoped local execution and automatic
-submission of execution results to the chat composer.
-
-### Workflow
-
-1. Configure the local session token.
-2. Start Turbo and submit the handshake message.
-3. Identify the current session command.
-4. Review and explicitly approve execution.
-5. The bridge executes the authorized operation.
-6. The browser inserts, verifies and submits the result.
-7. Confirm previous delivery together with approval of the next command, or acknowledge it separately.
-
-Turbo authorization is restricted by exact paths, operation
-types, execution count and expiration time.
-
-Arbitrary shell commands are not eligible for automatic execution.
-
-### Browser Architecture
-
-- session.js: session state and sequence validation.
-- detector.js: structured command detection.
-- adapter.js: browser and composer interaction.
-- client.js: authenticated backend communication.
-- diagnostics.js: bounded, filtered diagnostic logs.
-- controller.js: execution and result submission workflow.
-- panel.js: Turbo Assisted interface.
-
-### Validation
-
-- Browser 0.4.1.1: 161 JavaScript tests passed; generated script syntax check passed.
-- Python 38 tests passed in an earlier milestone; rerun the current complete Python suite before release.
-- Four live read-only commands succeeded, including execution after session recovery.
-- Automatic result submission was validated in the previous milestone.
-- First-attempt exact content verification succeeded in earlier Turbo validation; live browser verification of 0.4.1.1 and the full multi-project workflow remains pending.
-
-### Known Limitations
-
-- Command identification and approval remain manual.
-- Result delivery requires manual acknowledgement.
-- An empty composer alone does not prove message delivery.
-- Reliable assistant message provenance is not established.
-- Successful pending results support explicit session recovery. Session persistence remains incomplete.
-- The project directory is not an operating system sandbox.
-
-## Multi-project development
-
-See [MULTIPROJECT.md](MULTIPROJECT.md) for the API, local approval requirements, ChatGPT conversation binding, Turbo isolation, setup and known limitations.
+A license has not yet been selected.

@@ -139,6 +139,17 @@ test('reject forbidden operation', async () => {
     );
 });
 
+test('Bridge 403 distinguishes expired tokens from local and Turbo denials', async () => {
+    for (const [error, code] of [
+        ['Unauthorized', 'AUTH'],
+        ['Local approval denied', 'APPROVAL_DENIED'],
+        ['approval_required', 'APPROVAL_REQUIRED']
+    ]) {
+        const client = setup(async () => response({error}, 403));
+        await assert.rejects(client.projects(), {code});
+    }
+});
+
 test('reject server error', async () => {
     const client = setup(async () =>
         response({}, 500)

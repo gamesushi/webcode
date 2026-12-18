@@ -1,10 +1,14 @@
 # WebCode — Codex 开发交接 / Engineering handoff
 
-更新：2026-12-18；接手基线：`bcd584a6097acbb998d53e5ab60680e916679960`（Alpha 4.1.1 浏览器焦点修复）。本交接只更新文档，不改变程序。
+更新：2026-12-18；接手基线：`bcd584a6097acbb998d53e5ab60680e916679960`（Alpha 4.1.1 浏览器焦点修复）。原交接提交为 `ed38c18`。
+
+### 当前开发版本 0.4.1.4（Alpha）
+
+浏览器已加入 Gemini 普通网页聊天的实验性适配，后端仍为 0.4.1.0。README 提供英文、简体中文和日文三个版本，通过顶部链接切换。下文版本表和测试数字为历史记录。ChatGPT 0.4.1.3 只读实测及本次自动化结果见 [PROGRESS.md](PROGRESS.md) 末尾。Chrome 已核对 Gemini 新对话编辑器、发送按钮与链接格式。新脚本尚未安装实测，下一步按 [Gemini 验收步骤](MULTIPROJECT.md#gemini-acceptance)验证已保存对话中的新回复、审批和回传。Token 输入和本地授权由用户完成。
 
 ## 1. 产品定位与已确认决策
 
-WebCode 是轻量的 Web-to-Local 编程工具：用户在网页 AI 对话中讨论与开发本地项目，由本地 Python Bridge 和 Tampermonkey userscript 完成人工审阅的指令执行与结果回传。长期可以支持多种 AI 网页与浏览器扩展，但当前只承诺已实现的 ChatGPT 适配。项目名 WebCode，保留现有 logo。
+WebCode 是轻量的 Web-to-Local 编程工具：用户在网页 AI 对话中讨论与开发本地项目，由本地 Python Bridge 和 Tampermonkey userscript 完成人工审阅的指令执行与结果回传。当前支持 ChatGPT，并试验 Gemini 网页适配。项目名 WebCode，保留现有 logo。
 
 - 先把 WebCode 本身（项目 A）做成实用工具，再用它开发真实的项目 B；B 暴露的工具缺陷和需求回到 A 修复，B 的业务逻辑留在 B。在独立 Git 仓库和独立聊天绑定中工作。
 - 当前采用 Tampermonkey + Python 标准库，后续再评估原生浏览器扩展/Native Messaging；不为切换技术栈而重写稳定功能。
@@ -41,7 +45,7 @@ WebCode 是轻量的 Web-to-Local 编程工具：用户在网页 AI 对话中讨
 - `security.py` / `operations.py` / `editor.py`：路径与文件校验、结构化读写、哈希冲突控制和备份。
 - `turbo.py`：授权范围、额度、TTL 和撤销。
 - `browser/session.js` / `detector.js`：会话状态机、协议及候选识别。
-- `browser/adapter.js` / `client.js`：ChatGPT DOM/编辑器适配、本地 HTTP。
+- `browser/adapter.js` / `client.js`：ChatGPT 与 Gemini 的网址、绑定键和 DOM/编辑器适配、本地 HTTP。
 - `browser/controller.js` / `panel.js` / `diagnostics.js`：Turbo 人工审批执行流、面板、脱敏有界诊断。
 - `browser/ui/app.js` / `layout.js` / `styles.css`、`assets/logo.svg`：WebCode 外壳、项目选择、语言和布局。
 - `build_webcode.py`：组装当前唯一发布 userscript `webcode.user.js`。旧 bridge.user.js、bridge.generated.user.js、bridge.legacy.user.js 和 build_browser.py 为历史兼容/构建输入，别把它们误当成当前发布入口；当前 builder 从 legacy 取 metadata。
@@ -74,7 +78,7 @@ git status --short
 ## 5. 未解决问题 / 风险
 
 - 0.4.1.1 真实浏览器焦点与完整多项目工作流尚未验收；用户此前确认边缘自动隐藏方案正常。
-- ChatGPT DOM 会调整且虚拟化；历史指令、用户消息和未知来源不得被当作可信 AI 指令。一些旧选择器失效过。
+- ChatGPT 和 Gemini DOM 会调整且虚拟化；历史指令、用户消息和未知来源不得被当作可信 AI 指令。一些旧选择器失效过。
 - 结果提交可观察到编辑器清空，但独立可靠送达证明不足，仍需人工确认；页面刷新可能丢失留存结果和状态。不能静默重试未知执行结果。
 - 当前 Turbo 识别和审批仍需用户动作；面板有过多状态/按钮、项目文本/Turbo 文本翻译不完整，历史记录与普通用户体验待完善。
 - 标准服务使用 HTTPServer，审批可能阻塞请求；缓存未设大小上限、输出截断发生在捕获之后，超时可能不能终止所有后代进程。并发、多标签页执行互斥和项目生命周期需进一步审计。
