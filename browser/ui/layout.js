@@ -8,6 +8,15 @@ class WebCodeLayout {
     host.addEventListener('pointerenter',()=>{this.over=true;clearTimeout(this.hideTimer);});
     host.addEventListener('pointerleave',()=>{this.over=false;this.cancelShow();this.scheduleHide();});
     host.addEventListener('focusout',()=>this.scheduleHide());
+    // Hide the edge overlay when typing in the page so its send button stays visible.
+    window.addEventListener('focusin',event=>{
+      const target=event.target;
+      if(!event.isTrusted||target===host||this.preference!=='edge'||this.dragging)return;
+      if(target.isContentEditable||target.tagName==='TEXTAREA'){
+        this.over=false;
+        this.setOpen(false);
+      }
+    },true);
     window.addEventListener('blur',()=>{this.over=false;this.cancelShow();this.scheduleHide();});
     grip.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();this.dragging=true;grip.setPointerCapture(e.pointerId);}});
     grip.addEventListener('pointermove',e=>{if(grip.hasPointerCapture(e.pointerId))this.resize(innerWidth-e.clientX);});

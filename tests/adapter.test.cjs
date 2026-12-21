@@ -394,3 +394,16 @@ test('incomplete, conflicting or streaming answer markup cannot establish proven
     adapter.generating = () => true;
     assert.equal(adapter.rawBlocks()[0].complete, false);
 });
+
+test('all localized result headers support whitespace changes but reject header and data changes',()=>{
+    const {resultPrefixes} = require('../browser/i18n.js');
+    const adapter = new ChatGPTAdapter({doc:{}});
+    for (const prefix of Object.values(resultPrefixes)) {
+        const expected=prefix+'\n{"stdout":"ok"}';
+        assert.equal(adapter.matchesText(prefix+' { "stdout": "ok" }',expected),true);
+        assert.equal(adapter.matchesText(prefix+' {"stdout":" ok"}',expected),false);
+        assert.equal(adapter.matchesText('other\n{"stdout":"ok"}',expected),false);
+        const other=Object.values(resultPrefixes).find(p=>p!==prefix);
+        assert.equal(adapter.matchesText(other+'\n{"stdout":"ok"}',expected),false);
+    }
+});

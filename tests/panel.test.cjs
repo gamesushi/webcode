@@ -11,8 +11,9 @@ function panel(location = {hostname:'chatgpt.com', pathname:'/c/test'}) {
     const document = {
         createElement(tag) {
             const el = {
-                style:{}, value:'', append(){}, setAttribute(){},
+                tag, listeners:{}, style:{}, value:'', children:[], append(...els){this.children.push(...els);}, setAttribute(k,v){this[k]=v;},
                 addEventListener(event, handler) {
+                    el.listeners[event] = handler;
                     if (event === 'click') buttons.set(el.textContent, handler);
                 }
             };
@@ -42,18 +43,18 @@ function panel(location = {hostname:'chatgpt.com', pathname:'/c/test'}) {
     ctx.CommandDetector = class extends ctx.CommandDetector {
         constructor(){ super({clock:() => now}); }
     };
-    const source = fs.readFileSync(path.join(__dirname,'../browser/panel.js'),'utf8');
+    const source = ['i18n','panel'].map(file => fs.readFileSync(path.join(__dirname,'../browser/'+file+'.js'),'utf8')).join('\n');
     const mount = vm.runInNewContext(source+'\nmountTurboPanel', ctx);
     const adapter = ctx.createChatAdapter(location,{doc:document});
-    const controller = mount({body:document.createElement('div'), adapter, getProjectId:()=>pid});
+    const controller = mount({body:document.createElement('div'), adapter, getProjectId:()=>pid, getLanguage:()=>ctx.lang || 'zh'});
     controller.delay = async ms => {now += ms;};
     const click = (label, isTrusted=true) => buttons.get(label)({isTrusted});
     return {controller, click, fields, requests, confirmations, location, nodes,ctx};
 }
 
-const start = '启动 Turbo / 复制握手消息';
-const detect = '识别当前会话指令';
-const execute = '审批并执行 / 合并确认';
+const start = '启动并复制握手';
+const detect = '识别指令';
+const execute = '审批并执行';
 
 test('real adapter and detector require one stable final answer through the approval click', async () => {
     const x = panel();
@@ -170,10 +171,10 @@ test('three read-only approvals include separate result reviews and retain the f
     assert.equal(x.confirmations.filter(s=>s.includes('确认后将填入并发送')).length, 3);
     assert.equal(x.requests.filter(Boolean).length, 3);
     x.location.pathname = '/c/other';
-    await x.click('确认送达 / 恢复会话');
+    await x.click('确认送达');
     assert.ok(c.pending);
     x.location.pathname = '/c/test';
-    await x.click('确认送达 / 恢复会话');
+    await x.click('确认送达');
     assert.equal(c.pending,null);
 });
 
@@ -268,7 +269,7 @@ test('Gemini verifies a fresh answer, approves one read and reviews delivery sep
     assert.equal(x.requests.filter(Boolean).length,1);
     assert.deepEqual(x.fixture.sends,[x.controller.pending]);
     assert.match(x.controller.pending,/stdout/);
-    await x.click('确认送达 / 恢复会话');
+    await x.click('确认送达');
     assert.equal(x.controller.pending,null);
 });
 
@@ -376,4 +377,273 @@ test('Gemini keeps the result without sending after navigation during insertion'
     assert.equal(x.controller.session.state,'PAUSED');
     assert.deepEqual(x.fixture.sends,[]);
     assert.equal(x.requests.filter(Boolean).length,1);
+});
+
+const requestGrant = '申请 / 续期 Turbo（只读）';
+
+function grantPanel() {
+    const x = panel();
+    const client = x.controller.client;
+    const health = {
+        status:'ready', project:'/a', mode:'turbo', project_id:client.projectId(),
+        environment:'custom', instance_id:'1'.repeat(32), turbo:null
+    };
+    const reply = {
+        project_id:health.project_id, instance_id:health.instance_id,
+        turbo:{active:true, readme_only:true, grant_id:'2'.repeat(32),
+               used:0, max_steps:20, remaining:20, expires_in:1799}
+    };
+    client.health = async()=>health;
+    const posts = [];
+    client.transport = async options=>{
+        posts.push({url:options.url, data:JSON.parse(options.data)});
+        return {status:200,responseText:JSON.stringify(reply)};
+    };
+    return {...x,health,reply,posts,client};
+}
+
+test('read-only grant uses the inspected Bridge, requires review and starts no session', async()=>{
+    const x=grantPanel();
+    await x.click(requestGrant);
+    assert.deepEqual(x.posts,[{url:'http://127.0.0.1:8765/turbo/grant',
+        data:{project_id:x.health.project_id,instance_id:x.health.instance_id,grant_id:null}}]);
+    assert.match(x.confirmations[0], /bridge info/);
+    assert.match(x.confirmations[0], /README.md/);
+    assert.ok(x.nodes.some(el=>el.textContent?.includes('授权成功')));
+    assert.equal(x.controller.session,null);
+    assert.equal(x.ctx.clipboard,undefined);
+    x.health.turbo=x.reply.turbo;
+    await x.click(start);
+    assert.match(x.ctx.clipboard,/\["bridge","read","README.md"\]/);
+    assert.doesNotMatch(x.ctx.clipboard,/\/a|2222222222|1111111111/);
+    await x.click(requestGrant);
+    assert.equal(x.posts.length,1);
+});
+
+test('grant requires a trusted click, saved chat, compatible service and stable binding', async()=>{
+    for(const change of [
+        x=>{x.location.pathname='/';}, x=>{x.health.mode='standard';},
+        x=>{delete x.health.instance_id;}, x=>{x.controller.pending='unreviewed';},
+        x=>{x.ctx.confirm=()=>false;},
+        x=>{x.ctx.confirm=()=>{x.location.pathname='/c/changed';return true;};},
+        x=>{x.ctx.confirm=()=>{x.client.getToken=()=> 'changed';return true;};},
+        x=>{x.ctx.confirm=()=>{x.client.getProjectId=()=> 'p_'+'b'.repeat(32);return true;};}
+    ]){
+        const x=grantPanel();
+        await x.click(requestGrant,false);
+        change(x);
+        await x.click(requestGrant);
+        assert.equal(x.posts.length,0);
+        assert.equal(x.controller.busy,false);
+    }
+});
+
+test('grant blocks concurrent startup and ignores success after navigation', async()=>{
+    const x=grantPanel();
+    let resolve;
+    x.client.transport=()=>new Promise(done=>{resolve=done;});
+    const waiting=x.click(requestGrant);
+    await new Promise(done=>setImmediate(done));
+    assert.equal(x.controller.busy,true);
+    await x.click(start);
+    assert.equal(x.controller.session,null);
+    x.location.pathname='/c/other';
+    resolve({status:200,responseText:JSON.stringify(x.reply)});
+    await waiting;
+    assert.equal(x.controller.busy,false);
+    assert.ok(!x.nodes.some(el=>el.textContent?.includes('授权成功')));
+});
+
+test('grant denial, timeout and mismatched replies never signal success or retry', async()=>{
+    for (const change of [
+        x=>{x.reply.instance_id='3'.repeat(32);}, x=>{x.reply.project_id='p_'+'b'.repeat(32);},
+        x=>{x.reply.turbo.readme_only=false;}, x=>{x.reply.turbo.remaining=50;},
+        x=>{x.client.transport=async()=>{x.posts.push({});throw Error('timeout');};},
+        x=>{x.client.transport=async()=>{x.posts.push({});return {status:403,
+            responseText:'{"error":"Local approval denied"}'};};}
+    ]){
+        const x=grantPanel();
+        change(x);
+        await x.click(requestGrant);
+        assert.equal(x.posts.length,1);
+        assert.equal(x.controller.busy,false);
+        assert.ok(!x.nodes.some(el=>el.textContent?.includes('授权成功')));
+    }
+});
+
+test('execution and stop use the session grant even when a command supplies another ID',async()=>{
+    const x=grantPanel();
+    const grant=x.reply.turbo;
+    x.health.turbo=grant;
+    await x.click(start);
+    const c=x.controller;
+    c.adapter.composerText=()=>'';
+    x.ctx.confirm=message=>!message.includes('填入并发送');
+    x.client.transport=async options=>{
+        const body=JSON.parse(options.data);
+        x.posts.push(body);
+        const result={project_id:x.health.project_id,status:'stopped',id:body.id,
+            stdout:'ok',stderr:'',exit_code:0};
+        return {status:200,responseText:JSON.stringify(result)};
+    };
+    x.fields[0].value=JSON.stringify({type:'webagent.command',session:c.session.id,seq:1,id:'read',
+        argv:['bridge','read','README.md'],grant_id:'0'.repeat(32), project_id:'p_'+'b'.repeat(32)});
+    await x.click(execute);
+    assert.ok(c.pending);
+    await c.stop();
+    assert.equal(x.posts.length,2);
+    for(const data of x.posts){
+        assert.equal(data.grant_id,grant.grant_id);
+        assert.equal(data.project_id,x.health.project_id);
+    }
+});
+
+test('freshly approved grant can be revoked before the first handshake', async()=>{
+    const x=grantPanel();
+    await x.click(requestGrant);
+    x.health.turbo=x.reply.turbo;
+    await x.controller.stop();
+    assert.match(x.posts[1].url,/\/turbo\/stop$/);
+    assert.deepEqual(x.posts[1].data,{project_id:x.health.project_id,grant_id:x.reply.turbo.grant_id});
+});
+
+function control(x, name) {
+    const node = x.nodes.find(n => n['data-action'] === name || n.className === name);
+    assert.ok(node, name);
+    return node;
+}
+
+test('idle workspace hides empty editors and only exposes setup actions', async () => {
+    const x = panel();
+    for (const key of ['command','result','detect','execute','review','pause']) {
+        assert.equal(control(x,key).hidden, true, key);
+    }
+    for (const key of ['start','grant']) assert.equal(control(x,key).hidden,false);
+    assert.ok(!control(x,'options').open);
+    assert.ok(control(x,'options').children.includes(control(x,'stop')));
+    await x.click(start);
+    assert.equal(control(x,'detect').hidden,false);
+    assert.equal(control(x,'pause').hidden,false);
+    assert.equal(control(x,'command').open,false);
+    assert.equal(control(x,'execute').hidden,true);
+    assert.equal(control(x,'grant').hidden,true);
+    const editor = x.fields[0];
+    editor.value = '{}';
+    editor.listeners.input();
+    assert.equal(control(x,'execute').hidden,false);
+    editor.value = ' ';
+    editor.listeners.input();
+    assert.equal(control(x,'execute').hidden,true);
+    for (const type of ['keydown','paste','copy','input']) {
+        let stopped = false;
+        control(x,'turbo').listeners[type]({key:'Enter',stopPropagation(){stopped=true;}});
+        assert.equal(stopped,true);
+    }
+    x.controller.session.deadline = 0;
+    x.controller.refreshExpiry();
+    assert.equal(control(x,'start').hidden,false);
+    assert.equal(control(x,'detect').hidden,true);
+    assert.match(control(x,'turbo-status').textContent,/过期/);
+});
+
+test('language changes preserve commands, pending delivery and exact payloads', async () => {
+    const x = geminiPanel();
+    const lang = v => { x.ctx.lang=v; x.controller.refreshLanguage(); };
+    lang('en');
+    await x.click(start);
+    assert.match(x.ctx.clipboard,/Session ID/);
+    assert.doesNotMatch(x.ctx.clipboard,/\p{Script=Han}/u);
+    x.reply();
+    await x.click(detect);
+    const draft = x.fields[0].value;
+    assert.ok(draft);
+    assert.equal(control(x,'command').open,true);
+    assert.equal(control(x,'execute').hidden,false);
+    lang('ja');
+    assert.equal(x.fields[0].value,draft);
+    assert.match(control(x,'execute').textContent,/実行/);
+    assert.match(control(x,'turbo-status').textContent,/確認/);
+    lang('en');
+    await x.click(execute);
+    assert.equal(x.confirmations.length,3);
+    for (const msg of x.confirmations) assert.doesNotMatch(msg,/\p{Script=Han}/u);
+    const retained = x.controller.pending;
+    assert.match(retained,/^Local tool result/);
+    assert.equal(control(x,'result').hidden,false);
+    assert.equal(control(x,'review').hidden,false);
+    assert.equal(control(x,'execute').hidden,true);
+    assert.equal(control(x,'start').hidden,true);
+    lang('zh');
+    assert.equal(x.fields[1].value,retained);
+    assert.equal(x.controller.pending,retained);
+    assert.match(control(x,'turbo-status').textContent,/核对/);
+    assert.equal(x.fixture.sends.length,1);
+});
+
+test('Japanese approval and result cancellation preserve review and pause controls', async () => {
+    const x=geminiPanel();
+    x.ctx.lang='ja';
+    x.controller.refreshLanguage();
+    x.ctx.confirm = text => {
+        x.confirmations.push(text);
+        return x.confirmations.length < 3;
+    };
+    await x.click(start);
+    assert.match(x.ctx.clipboard,/セッション/);
+    x.reply();
+    await x.click(detect);
+    await x.click(execute);
+    assert.match(x.confirmations[1],/引数/);
+    assert.match(x.confirmations[2],/機密情報/);
+    assert.match(x.controller.pending,/^ローカルツール/);
+    assert.equal(x.controller.session.state,'PAUSED');
+    assert.equal(control(x,'result').open,true);
+    assert.equal(control(x,'review').hidden,false);
+    assert.match(control(x,'review').textContent,/再開/);
+    assert.equal(control(x,'start').hidden,true);
+    assert.equal(x.fixture.sends.length,0);
+});
+
+test('unknown errors and failed recognition never expose untrusted error text',async()=>{
+    const x=panel();
+    x.ctx.lang='en';
+    x.controller.refreshLanguage();
+    await x.click(start);
+    await x.click(detect);
+    assert.match(control(x,'turbo-status').textContent,/No new command/);
+    x.controller.adapter.rawBlocks=()=>{throw Error('private message');};
+    await x.click(detect);
+    assert.doesNotMatch(control(x,'turbo-status').textContent,/private|\p{Script=Han}/u);
+    assert.match(control(x,'turbo-status').textContent,/terminal/);
+});
+
+test('declining revocation leaves the running session and grant intact',async()=>{
+    const x=panel();
+    await x.click(start);
+    x.ctx.confirm=()=>false;
+    await x.click('停止此项目的 Turbo 授权');
+    assert.equal(x.controller.session.state,'WAITING');
+    assert.equal(x.requests.filter(Boolean).length,0);
+});
+
+test('leaving a chat conceals its retained result without dropping the review',async()=>{
+    const x=geminiPanel();
+    await x.click(start);
+    await x.reply();
+    await x.click(detect);
+    await x.click(execute);
+    const previous=x.location.pathname;
+    const pending=x.controller.pending;
+    assert.ok(pending);
+    x.location.pathname='/app/1234567890abcdef';
+    x.controller.refreshContext();
+    assert.equal(control(x,'result').hidden,true);
+    assert.equal(control(x,'review').hidden,true);
+    assert.equal(control(x,'command').hidden,true);
+    assert.equal(x.controller.pending,pending);
+    x.location.pathname=previous;
+    x.controller.refreshContext();
+    assert.equal(control(x,'result').hidden,false);
+    assert.equal(control(x,'review').hidden,false);
+    assert.equal(x.fixture.sends.length,1);
 });

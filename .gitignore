@@ -32,3 +32,19 @@ node_modules/
 
 # New local multi-project registry and test caches
 .webcode/
+
+# Local grants, credentials, editor state and release exports
+projects.json
+grants*.json
+turbo-config*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.swp
+*.swo
+*.zip
+*.tar.gz
+.idea/
+.vscode/

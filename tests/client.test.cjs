@@ -305,3 +305,12 @@ test('reject oversized request', async () => {
         {code: 'REQUEST_SIZE'}
     );
 });
+
+test('transport errors distinguish reads from uncertain commands and changes',async()=>{
+    const client=setup(async()=>{throw Error('offline');});
+    for (const read of [()=>client.projects(), ()=>client.health()]) {
+        await assert.rejects(read,{code:'TRANSPORT',message:/Cannot reach local Bridge/});
+    }
+    await assert.rejects(client.execute(command),/execution state may be unknown/);
+    await assert.rejects(client.addProject('test','/demo'),/change may be unconfirmed/);
+});

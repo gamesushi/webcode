@@ -1,9 +1,10 @@
+import secrets
 import time
 from security import blocked_name
 
 
 class TurboPolicy:
-    def __init__(self, read_paths=(), write_paths=(), max_steps=20, ttl=1800, clock=time.monotonic):
+    def __init__(self, read_paths=(), write_paths=(), max_steps=20, ttl=1800, clock=time.monotonic, *, require_grant_id=False):
         if type(max_steps) is not int or not 1 <= max_steps <= 50:
             raise ValueError('Invalid step limit')
         if not 1 <= ttl <= 3600:
@@ -15,6 +16,14 @@ class TurboPolicy:
         self.max_steps = max_steps
         self.used = 0
         self.active = True
+        self.grant_id = secrets.token_hex(16)
+        self.require_grant_id = require_grant_id
+
+    def matches_grant(self, data):
+        # Older clients may use startup grants, never a replacement issued mid-run.
+        if 'grant_id' not in data:
+            return not self.require_grant_id
+        return data['grant_id'] == self.grant_id
 
     @staticmethod
     def validate_path(path):
@@ -55,4 +64,10 @@ class TurboPolicy:
         return True
 
     def status(self):
-        return {'active': self.available(), 'used': self.used, 'max_steps': self.max_steps, 'remaining': max(0, self.max_steps - self.used), 'expires_in': max(0, int(self.deadline - self.clock()))}
+        return {
+            'grant_id': self.grant_id,
+            'readme_only': self.read_paths == {'README.md'} and not self.write_paths,
+            'active': self.available(), 'used': self.used, 'max_steps': self.max_steps,
+            'remaining': max(0, self.max_steps - self.used),
+            'expires_in': max(0, int(self.deadline - self.clock()))
+        }

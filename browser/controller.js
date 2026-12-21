@@ -33,6 +33,7 @@ class TurboController {
         this.session = null;
         this.project = null;
         this.projectId = null;
+        this.grantId = null;
         this.page = null;
         this.pending = null;
         this.pendingMeta = null;
@@ -101,6 +102,44 @@ class TurboController {
         return grant.active ? null : 'stopped';
     }
 
+    async requestReadOnlyGrant(confirmGrant) {
+        if (this.busy || this.pending || this.session?.active()) {
+            throw new Error('Session busy');
+        }
+        const page = this.getPage();
+        const pid = this.client.projectId();
+        const token = this.client.getToken();
+        const epoch = ++this.epoch;
+        const checkContext = () => {
+            if (!pid || page !== this.getPage() || pid !== this.client.projectId() ||
+                epoch !== this.epoch || token !== this.client.getToken()) {
+                throw new Error('Grant context changed');
+            }
+        };
+        this.busy = true;
+        try {
+            const health = await this.client.health();
+            checkContext();
+            if (health.project_id !== pid || health.mode !== 'turbo' ||
+                !['production', 'custom'].includes(health.environment) ||
+                typeof health.instance_id !== 'string' || !/^[a-f0-9]{32}$/.test(health.instance_id) ||
+                (health.turbo !== null && (typeof health.turbo?.grant_id !== 'string' ||
+                    !/^[a-f0-9]{32}$/.test(health.turbo.grant_id)))) {
+                return 'unavailable';
+            }
+            if (confirmGrant(health) !== true) return 'cancelled';
+            checkContext();
+            await this.client.requestReadOnlyGrant(health);
+            checkContext();
+            // A replacement needs a fresh handshake, even in the same chat.
+            this.session = null;
+            this.project = this.projectId = this.page = this.grantId = null;
+            return 'granted';
+        } finally {
+            this.busy = false;
+        }
+    }
+
     async start() {
         if (this.busy || this.session?.active()) {
             throw new Error('Controller already active');
@@ -145,6 +184,7 @@ class TurboController {
 
             this.project = health.project;
             this.projectId = health.project_id || null;
+            this.grantId = health.turbo.grant_id ?? null;
             this.page = page;
 
             this.session.start();
@@ -156,6 +196,7 @@ class TurboController {
             return {
                 session: this.session.id,
                 project: this.project,
+                readmeOnly: health.turbo.readme_only === true,
                 maxSteps: this.session.maxSteps
             };
 
@@ -261,7 +302,8 @@ class TurboController {
 
             this.ensureCurrent(epoch);
 
-            if (health.project !== this.project ||
+            if ((health.turbo?.grant_id ?? null) !== this.grantId ||
+                health.project !== this.project ||
                 (this.projectId && health.project_id !== this.projectId) ||
                 TurboController.grantIssue(health)) {
                 throw new Error('Backend authorization changed');
@@ -293,6 +335,7 @@ class TurboController {
             this.ensureCurrent(epoch);
 
             if (
+                (latestHealth.turbo?.grant_id ?? null) !== this.grantId ||
                 latestHealth.project !== this.project ||
                 (this.projectId && latestHealth.project_id !== this.projectId) ||
                 TurboController.grantIssue(latestHealth)
@@ -346,7 +389,7 @@ class TurboController {
 
             try {
                 result =
-                    await this.client.executeAutomatic(approved, this.projectId);
+                    await this.client.executeAutomatic(approved, this.projectId, this.grantId);
             } catch (error) {
                 this.log('ERROR', 'backend.failure', {
                     elapsedMs: Date.now() - backendStarted
@@ -620,6 +663,7 @@ class TurboController {
                 session.state !== 'PAUSED' ||
                 session.clock() >= session.deadline ||
                 !this.sameContext() ||
+                (health.turbo?.grant_id ?? null) !== this.grantId ||
                 health.project !== meta.project ||
                 (this.projectId && health.project_id !== this.projectId) ||
                 health.mode !== 'turbo' ||
@@ -698,7 +742,16 @@ class TurboController {
         this.log('INFO', 'session.stop');
         this.notify('STOPPED');
 
-        return this.client.stopTurbo(this.projectId);
+        if (!this.session) {
+            const page = this.getPage();
+            const epoch = this.epoch;
+            const health = await this.client.health();
+            if (page !== this.getPage() || epoch !== this.epoch || !health.project_id) {
+                throw new Error('Stop context changed');
+            }
+            return this.client.stopTurbo(health.project_id, health.turbo?.grant_id);
+        }
+        return this.client.stopTurbo(this.projectId, this.grantId);
     }
 }
 

@@ -1,4 +1,21 @@
-# WebAgent Bridge - Product Roadmap
+# WebCode — Product Roadmap
+
+## 当前计划（2026-12-21）
+
+本地候选版为 WebCode 浏览器 0.4.2.2、Bridge 0.4.2.0 Alpha。0.4.1.x 的浏览器验收仍未结束。下表和文末交付计划优先于历史版本设想。
+
+| 阶段 | 当前证据 | 下一步和完成条件 |
+| --- | --- | --- |
+| P0 连接与项目绑定 | Chrome 两站点已验证 0.4.2.1。切换清除旧授权提示，绑定保留。两项目各取消一次、批准一次，同名文件内容隔离，服务端额度各从 20 降到 19 | 实测终端拒绝、撤销和跨标签页续期后旧会话失效。确认其他项目授权和额度不受影响 |
+| P0 指令与结果 | ChatGPT 的 A 与 Gemini 的 B 均完成一次握手、识别、读取和回传。重新打开对话仍各有一条匹配结果。连续三次读取仅通过自动化测试 | 原面板人工确认送达。后续在单独授权后验证连续三次只读、草稿保护、取消回传、拒绝旧回复、切换聊天和暂停恢复。参见 [Gemini 步骤](MULTIPROJECT.md#gemini-acceptance) |
+| P1 日常使用 | 三语覆盖面板、审批、新握手和结果标题，操作按状态显示。固定只读申请仍需终端批准 | 实测新版三语切换、窄屏、主题、两种面板模式和结果保留 |
+| P1 开源准备 | 已选 MIT，添加发布清单、隐私检查、贡献和安全报告指南及 CI 配置 | 核对既有公开提交身份、检查新增提交元数据、实际运行远端 CI，按 [发布清单](RELEASE.md) 验收 |
+| P1 可靠性 | 按项目和授权校验请求，仍缺少跨标签页互斥和刷新恢复 | 限制缓存和输出资源，保护待处理结果。超时、刷新、重复点击均不得静默重试 |
+| P2 真实编程试用 | 后端已有结构化修改、哈希检查和备份 | 在单独授权的可丢弃项目 B 读取文件、核对哈希、审批单处补丁，在原生终端运行测试并审阅 Git diff。验证冲突时原文不变，再评估恢复和历史功能 |
+
+内嵌终端继续延期。当前通过浏览器审阅指令，在原生终端启动 Bridge、确认授权和运行独立测试。浏览器只读申请不包含写入或 Shell 权限。详见 [验证记录](PROGRESS.md) 和 [隔离验收](MULTIPROJECT.md#chrome-acceptance)。
+
+## Historical milestones
 
 ## Vision
 A provider-independent Web-to-Local Development Agent connecting browser-based AI assistants with local project files, development tools and Git workflows.
@@ -114,9 +131,9 @@ Candidate detection must remain separate from execution.
 Unknown message provenance must not be treated as trusted.
 Explicit human approval remains mandatory.
 
-## Current delivery plan (2026-12-18, supersedes conflicting historical next steps)
+## Current delivery plan (2026-12-21)
 
-Baseline: WebCode browser 0.4.1.1, Bridge 0.4.1.0. See HANDOFF.md for the product decisions, code map and acceptance checklist. Milestones below are proposed delivery order, not completed work or guaranteed dates.
+Local Alpha candidate 0.4.2.1 for the browser with Bridge 0.4.2.0. The 0.4.1.x acceptance gate remains open. See HANDOFF.md for the product decisions, code map and acceptance checklist. Milestones below are proposed delivery order, not completed work or guaranteed dates.
 
 | Priority / milestone | Scope | Exit criteria |
 | --- | --- | --- |

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit, parse_qs
 from project_registry import ProjectRegistry, ProjectError
 
-VERSION = "0.4.1.0"
+VERSION = "0.4.2.0"
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--project", help="Initial authorized project; optional when registry exists")
@@ -34,6 +34,9 @@ parser.add_argument('--turbo-ttl', type=int, default=1800)
 args = parser.parse_args()
 
 registry = ProjectRegistry(args.registry)
+registry_path = registry.config.resolve()
+environment = 'production' if registry_path == Path('~/.webcode/projects.json').expanduser().resolve() else 'custom'
+instance_id = secrets.token_hex(16)
 initial = None
 if args.project:
     root = Path(args.project).expanduser().resolve(strict=True)
@@ -163,6 +166,7 @@ class Handler(BaseHTTPRequestHandler):
                 policy = turbos.get(pid)
                 return self.reply(200, {
                     'version': VERSION, 'project_id': pid,
+                    'environment': environment, 'instance_id': instance_id,
                     'project': str(project_root), 'mode': args.mode,
                     'status': 'ready',
                     'turbo': policy.status() if policy else None
@@ -206,10 +210,37 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(403, {'error': 'Local approval denied'})
                 return self.reply(200, {'project': registry.rename(pid, new_name)})
 
+            if self.path == '/turbo/grant':
+                if args.mode != 'turbo':
+                    return self.reply(409, {'error': 'Bridge must run in turbo mode'})
+                if (set(data) != {'project_id', 'instance_id', 'grant_id'} or
+                        not isinstance(data['project_id'], str)):
+                    raise ValueError('Explicit project and grant context required')
+                pid, project_root = select_project(data['project_id'])
+                previous = turbos.get(pid)
+                if (data['instance_id'] != instance_id or
+                        data['grant_id'] != (previous.grant_id if previous else None)):
+                    return self.reply(409, {'error': 'Grant context changed'})
+                detail = (
+                    f'{environment} {str(project_root)!r} ({pid})\n'
+                    'Replace the in-memory grant for ALL chats of this project.\n'
+                    'Allow only bridge info (includes local path) and bridge read README.md.\n'
+                    'No writes or shell. New limit: 20 steps, 30 minutes.'
+                )
+                if not local_approval('TURBO GRANT', detail):
+                    return self.reply(403, {'error': 'Local approval denied'})
+                registry.resolve(pid)
+                policy = TurboPolicy(read_paths=['README.md'], max_steps=20, ttl=1800,
+                                     require_grant_id=True)
+                turbos[pid] = policy
+                return self.reply(200, {'project_id': pid, 'instance_id': instance_id,
+                                        'turbo': policy.status()})
             if self.path == '/turbo/stop':
                 pid, _ = select_project(data.get('project_id'))
                 policy = turbos.get(pid)
                 if policy:
+                    if not policy.matches_grant(data):
+                        return self.reply(409, {'error': 'Grant context changed'})
                     policy.stop()
                 return self.reply(200, {'status': 'stopped', 'project_id': pid})
             if self.path != '/execute':
@@ -231,12 +262,17 @@ class Handler(BaseHTTPRequestHandler):
             automatic = data.get('automatic', False)
             if type(automatic) is not bool:
                 raise ValueError('Invalid automatic flag')
+            if automatic and policy and not policy.matches_grant(data):
+                return self.reply(409, {'error': 'Grant context changed'})
             if automatic and (policy is None or not policy.allows(argv)):
                 return self.reply(403, {'id': rid, 'error': 'approval_required', 'turbo': policy.status() if policy else None})
 
             cache_key = (pid, rid)
+            grant_id = policy.grant_id if automatic else None
             if cache_key in cache:
-                previous_argv, result = cache[cache_key]
+                previous_argv, previous_grant, result = cache[cache_key]
+                if previous_grant != grant_id:
+                    return self.reply(409, {'error': 'ID belongs to a different authorization'})
                 if previous_argv != argv:
                     return self.reply(409, {'error': 'ID reused for different command'})
                 return self.reply(200, {**result, 'cached': True})
@@ -255,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
                     approved = False
                 if not approved:
                     result = {'id': rid, 'error': 'Denied locally', 'project_id': pid}
-                    cache[cache_key] = (argv, result)
+                    cache[cache_key] = (argv, grant_id, result)
                     return self.reply(200, result)
             start = time.monotonic()
             if argv[0] == 'bridge':
@@ -265,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, OSError) as e:
                     output = {'id': rid, 'project_id': pid, 'exit_code': 1, 'stdout': '', 'stderr': str(e), 'truncated': False}
                 output['elapsed_ms'] = round((time.monotonic() - start) * 1000)
-                cache[cache_key] = (argv, output)
+                cache[cache_key] = (argv, grant_id, output)
                 return self.reply(200, output)
             try:
                 result = subprocess.run(safe if safe is not None else argv, cwd=project_root, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False, shell=False)
@@ -280,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as e:
                 output = {'id': rid, 'project_id': pid, 'error': str(e)}
             output['elapsed_ms'] = round((time.monotonic() - start) * 1000)
-            cache[cache_key] = (argv, output)
+            cache[cache_key] = (argv, grant_id, output)
             print('Finished:', rid, flush=True)
             return self.reply(200, output)
         except (ValueError, KeyError, TypeError, OSError) as e:
@@ -292,6 +328,8 @@ print(
     f"Initial project: {root}\n"
     f"Registered projects: {len(registry.projects)}\n"
     f"Mode: {args.mode}\n"
+    f"Environment: {environment}\n"
+    f"Registry: {registry_path}\n"
     f"URL: http://127.0.0.1:{args.port}\n"
     f"Session token: {token}\n"
     "Keep this terminal open. Ctrl+C to stop.",

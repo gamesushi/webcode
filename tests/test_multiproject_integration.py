@@ -1,6 +1,7 @@
 import concurrent.futures
 import json
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,7 +29,17 @@ class BridgeMultiprojectTests(unittest.TestCase):
     def test_turbo_isolation_and_revocation(self):
         self.run_bridge(turbo=True)
 
-    def run_bridge(self, turbo):
+    def test_read_only_grant_and_renewal(self):
+        self.run_bridge(turbo=True, check_grant=True)
+
+    def test_first_grant_on_unconfigured_project(self):
+        self.run_bridge(turbo=True, first_grant=True)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node required for browser client integration')
+    def test_browser_client_roundtrip(self):
+        self.run_bridge(turbo=True, first_grant=True, browser_client=True)
+
+    def run_bridge(self, turbo, check_grant=False, first_grant=False, browser_client=False):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder)
             a,b=base/'a',base/'b'
@@ -42,8 +53,9 @@ class BridgeMultiprojectTests(unittest.TestCase):
                 bid=registry.register('B',str(b))['id']
                 grants=base/'grants.json'
                 grants.write_text(json.dumps({bid:{'read_paths':['README.md'],'max_steps':3}}))
-                options=['--mode','turbo','--turbo-read','README.md','--turbo-steps','4',
-                         '--turbo-config',str(grants)]
+                options=['--mode','turbo','--turbo-read','README.md','--turbo-steps','4']
+                if not first_grant:
+                    options.extend(['--turbo-config',str(grants)])
             p=port()
             proc=subprocess.Popen([
                 sys.executable,'-u',str(ROOT/'bridge.py'),
@@ -69,12 +81,39 @@ class BridgeMultiprojectTests(unittest.TestCase):
                         with err:
                             return err.code,json.load(err)
                 self.assertEqual(req('GET','/projects',token_override='invalid'),(403,{'error':'Unauthorized'}))
+                if browser_client:
+                    # Only this disposable Bridge receives the simulated operator input.
+                    proc.stdin.write('n\ny\ny\n')
+                    proc.stdin.flush()
+                    fixture = dict(port=p, token=token, a=aid, b=bid)
+                    subprocess.run(
+                        ['node', str(ROOT / 'tests' / 'bridge_roundtrip.cjs')],
+                        input=json.dumps(fixture), text=True, check=True, timeout=15
+                    )
+                    return
+                if first_grant:
+                    health = req('GET', '/health?project_id=' + bid)[1]
+                    self.assertIsNone(health['turbo'])
+                    request = dict(project_id=bid, instance_id=health['instance_id'], grant_id=None)
+                    proc.stdin.write('y\n')
+                    proc.stdin.flush()
+                    status, result = req('POST', '/turbo/grant', request)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(result['project_id'], bid)
+                    self.assertTrue(result['turbo']['readme_only'])
+                    self.assertEqual(req('POST', '/turbo/grant', request)[0], 409)
+                    self.assertEqual(req('GET', '/health?project_id=' + aid)[1]['turbo']['remaining'], 4)
+                    return
+                if check_grant:
+                    self.check_grant(req, proc, aid, bid)
+                    return
                 if turbo:
                     self.check_turbo(req,aid,bid)
                     return
                 projects=req('GET','/projects')[1]['projects']
                 self.assertEqual(len(projects),1)
                 aid=projects[0]['id']
+                self.assertEqual(req('POST','/turbo/grant',{'project_id':aid})[0],409)
                 proc.stdin.write('n\n');proc.stdin.flush()
                 self.assertEqual(req('POST','/projects/add',{'name':'B','root':str(b)}),
                                  (403,{'error':'Local approval denied'}))
@@ -142,3 +181,60 @@ class BridgeMultiprojectTests(unittest.TestCase):
             self.assertEqual(run(bid,rid)[1]['exit_code'],0)
         self.assertEqual(run(bid,'over-budget')[0],403)
         self.assertEqual(policy(bid)['remaining'],0)
+
+    def check_grant(self, req, proc, aid, bid):
+        def health(pid):
+            return req('GET', '/health?project_id=' + pid)[1]
+
+        def approve(answer):
+            proc.stdin.write(answer + '\n')
+            proc.stdin.flush()
+
+        before = health(aid)
+        self.assertEqual(before['environment'], 'custom')
+        self.assertRegex(before['instance_id'], r'^[a-f0-9]{32}$')
+        previous = before['turbo']['grant_id']
+        request = dict(project_id=aid, instance_id=before['instance_id'], grant_id=previous)
+        self.assertEqual(req('POST', '/turbo/grant', request, 'invalid')[0], 403)
+        for change in [dict(write_paths=['README.md']), dict(max_steps=50), dict(project_id=None)]:
+            self.assertEqual(req('POST', '/turbo/grant', {**request, **change})[0], 400)
+        for change in [dict(instance_id='old'), dict(grant_id=None), dict(project_id=bid)]:
+            self.assertEqual(req('POST', '/turbo/grant', {**request, **change})[0], 409)
+        approve('n')
+        self.assertEqual(req('POST', '/turbo/grant', request), (403, {'error':'Local approval denied'}))
+        self.assertEqual(health(aid)['turbo']['grant_id'], previous)
+
+        def run(rid, argv, **extra):
+            return req('POST', '/execute', dict(project_id=aid, type='webagent.command',
+                       id=rid, automatic=True, argv=argv, **extra))
+
+        read = ['bridge', 'read', 'README.md']
+        self.assertEqual(run('old', read, grant_id=previous)[0], 200)
+        approve('y')
+        status, result = req('POST', '/turbo/grant', request)
+        self.assertEqual(status, 200)
+        self.assertEqual(result['instance_id'], before['instance_id'])
+        self.assertEqual(result['project_id'], aid)
+        grant = result['turbo']
+        current = grant['grant_id']
+        self.assertNotEqual(previous, current)
+        self.assertTrue(grant['readme_only'])
+        self.assertEqual((grant['used'], grant['remaining'], grant['max_steps']), (0, 20, 20))
+        self.assertTrue(0 < grant['expires_in'] <= 1800)
+        self.assertEqual(req('POST', '/turbo/grant', request)[0], 409)
+        self.assertEqual(req('POST', '/turbo/stop', dict(project_id=aid, grant_id=previous))[0], 409)
+        self.assertEqual(run('stale', read, grant_id=previous)[0], 409)
+        self.assertEqual(run('missing', read)[0], 409)
+        self.assertEqual(run('old', read, grant_id=current)[0], 409)
+        for argv in [['pwd'], ['bridge','list'], ['bridge','read','other.txt'],
+                     ['bridge','create','README.md','text']]:
+            self.assertEqual(run('blocked', argv, grant_id=current)[0], 403)
+        self.assertEqual(health(aid)['turbo']['used'], 0)
+        self.assertIn('A content', run('new', read, grant_id=current)[1]['stdout'])
+        self.assertEqual(run('info', ['bridge','info'], grant_id=current)[0], 200)
+        self.assertEqual(req('POST', '/turbo/stop', dict(project_id=aid, grant_id=current))[0], 200)
+        self.assertEqual(run('stopped', read, grant_id=current)[0], 403)
+        self.assertEqual(health(bid)['turbo']['remaining'], 3)
+        approve('y')
+        request['grant_id'] = current
+        self.assertEqual(req('POST', '/turbo/grant', request)[1]['turbo']['remaining'], 20)

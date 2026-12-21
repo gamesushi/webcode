@@ -1,0 +1,27 @@
+name: WebCode checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check public files and generated script
+        run: |
+          python3 tools/release.py --tracked
+          python3 build_webcode.py
+          git diff --exit-code --quiet -- webcode.user.js
+          node --check webcode.user.js
+      - run: node --test tests/*.test.cjs
+      - run: python3 -m unittest discover -s tests -v
+      - run: git diff --check

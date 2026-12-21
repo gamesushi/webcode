@@ -1,9 +1,9 @@
-# WebAgent Bridge - Development Progress
+# WebCode — Development Progress
 
-Last updated: 2026-12-18
-Current development target: WebCode 0.4.1.x stabilization
+Last updated: 2026-12-21
+Current development target: finish 0.4.1.x acceptance on the local 0.4.2.1 candidate
 Git branch: main
-Current source: browser 0.4.1.4 (local Alpha), backend 0.4.1.0
+Current source: browser 0.4.2.1 (local Alpha), Bridge 0.4.2.0
 Takeover baseline: ed38c18 (browser 0.4.1.1 at bcd584a)
 Historical baseline: b90ee26
 
@@ -23,7 +23,7 @@ For current status and next actions, read the latest entries below and HANDOFF.m
 - Reviewed staged source files.
 - Created initial Git baseline commit b90ee26.
 
-## Current State
+## Historical state at 0.2.0
 - Backend source version: 0.2.0.
 - Repository browser script version: 0.2.0.
 - Installed browser script synchronized by user; repository version marker verified.
@@ -312,3 +312,95 @@ Remaining limitations:
 - Updated the English README and added Simplified Chinese and Japanese editions with reciprocal language links. All three cover 0.4.1.4 installation and upgrades, Gemini's experimental scope, Turbo approval and recovery, project bindings, structured operations, limitations and development commands.
 - Rebuilt the userscript and reran 197/197 Node tests and 44/44 Python tests before submission. Generated script syntax, git diff --check, local README links and identical shell examples across languages passed. The deferred terminal forkpty warning remains.
 - Submission includes the existing 0.4.1.x stabilization changes, Gemini implementation, generated artifact, regression coverage and accompanying documentation. Gemini installation and full live execution/delivery acceptance remain pending. No license or stable release is declared.
+
+## 2026-12-20 — Local Alpha 0.4.2.0 · Read-only Turbo grants
+
+- Started from main at `87b93ec` with five modified files containing the environment display and a draft terminal-approved grant endpoint and button. The initial working tree passed 196/197 Node and 44/44 Python tests. The failing connection label displayed an extra unknown environment on older servers.
+- Kept the existing Tampermonkey namespace. The connection label shows a known registry environment when available. A saved conversation can request a 20-step, 30-minute grant for project info and reading README.md. The browser and terminal both explain that approval replaces any previous in-memory grant for all chats of that project. A fresh handshake is required. The README-only handshake requests the file first.
+- Check the service instance and prior grant on renewal. Bind automatic execution, stop, recovery and cached results to the appropriate grant. Reject stale requests without rerunning them. Browser tests cover navigation during approval, a changed token, grant replacement in another tab, local refusal, uncertainty and responses for the wrong project. Loopback HTTP tests cover first grant, renewal, denied scope, cache conflicts, revocation and isolated project quotas.
+- Rebuilt the userscript. Node 24.18.0 passed 207/207 tests and Python 3.14.6 passed 46/46. Generated script syntax and whitespace checks passed. The deferred PTY test emits a forkpty deprecation warning. Panel and bundle tests use a simulated DOM.
+- A separate integration smoke check connected the actual Node BridgeClient and TurboController to Python Bridge over loopback using two disposable projects, scripted local approvals and a simulated editor. Verified denial, first grant, renewal, rejection of a stale execution and stop, a B-only read despite an incorrect model-supplied project ID, retention after declining submission, revocation and unchanged A quota. This check is separate from the suite counts.
+- No installation, live chat submission or changes to user project authorizations in this milestone. Next run [Chrome acceptance](MULTIPROJECT.md#chrome-acceptance), including the [renewal checks](MULTIPROJECT.md#grant-acceptance), then [Gemini acceptance](MULTIPROJECT.md#gemini-acceptance). A timed-out request may still be awaiting terminal input. Inspect the original project before taking another action. Cross-tab locking and refresh recovery remain open.
+
+## 2026-12-20 — Chrome baseline and connection feedback
+
+- Tampermonkey's installed WebCode entry showed **0.4.1.4**. In fresh ChatGPT and Gemini tabs the edge panel opened, and both the read-only request and Turbo startup were blocked in unsaved chats. On ChatGPT the native token prompt opened and was cancelled without input. No messages were sent, and no credentials or project grants were changed.
+- Chrome showed a registry transport error in English in the Chinese UI with a warning about uncertain execution. The installed settings page did not identify the running script. These observations apply to the installed copy only. The live Bridge version could not be verified.
+- Updated the local 0.4.2.0 candidate. Settings displays the version from the same build constant as the userscript header and shows the Bridge version after a successful health check. Read failures, unconfirmed project changes and uncertain command execution have distinct feedback. Project controls and connection errors follow the selected language. Discard stale health errors after selection changes and clear offline status on successful registry refresh without implying a successful health check.
+- Six new regression cases failed before fixes. Node 213/213 and Python 46/46 passed. Repeated builds matched, and generated script syntax and whitespace checks passed. The deferred PTY test still emits the forkpty warning.
+- Next verify the installed candidate on both hosts, then run the isolated two-project checks. The old-version UI checks above do not establish execution, grant renewal or delivery on 0.4.2.0.
+
+## 2026-12-20 — 0.4.2.0 installed · Chrome pre-connection checks
+
+- After the operator updated Tampermonkey, new ChatGPT and Gemini pages both showed **WebCode 0.4.2.0** in Settings. Verified the edge launcher, Chinese project controls and connection feedback on both hosts. Both unsaved conversations blocked the read-only grant action and Turbo startup. No chat messages or local results were submitted.
+- At a 320 × 630 viewport in Gemini, verified the connection notice, project header, settings and pinned mode. Restored edge mode and reset the viewport. The theme control showed Auto. Explicit live dark/light switching remains unverified on this build.
+- Connection checks on both hosts reported the local service unavailable. A separate TCP connection to loopback port 8765 was refused. No backend version, credential, authorization, command execution or delivery has been verified by this check.
+- Prepared a fresh ignored two-project fixture because the prior registry no longer contained exactly two projects. Verified launcher syntax and cancel without registration. Checked both mode selections and terminal input against a stub in disposable copies. The launcher requires an explicit local operator choice. No changes to the existing registry.
+- No tracked runtime changes in this milestone. Latest full regression remains 213/213 Node and 46/46 Python from the preceding milestone. Next check the isolated Bridge connection, bind the two saved chats and complete the [read-only and renewal checks](MULTIPROJECT.md#chrome-acceptance).
+
+## 2026-12-21 — Chrome connection and saved-chat bindings · local browser 0.4.2.1
+
+- Chrome with WebCode and Bridge 0.4.2.0. The two project pickers listed only the intended disposable A and B. Both hosts reported the custom registry and turbo mode after explicit selection. ChatGPT showed A with five steps and Gemini showed B with three at check time. Settings on both showed the matching Bridge version.
+- With operator permission, submitted one readiness message to each site and observed the corresponding reply and stable URL. Verified the visible ChatGPT final-answer chain and Gemini model-response structure for ordinary text. Neither test used JSON commands. Re-selected A and B in the saved chats, checked the corresponding roots and quotas, then reloaded the draft-free pages. Both selections persisted independently.
+- The open edge panel covered the send controls on both sites. Confirmed the original drafts were still present and unsent before closing the panel and submitting. On ChatGPT the saved chat had no selection but still showed the temporary project's prior quota. No Turbo handshake, command, result submission or change to Bridge permissions in these checks.
+- Local browser 0.4.2.1 clears idle grant feedback when changing chat, project or token, losing the selected registry entry or failing a connection check. Pending review and session state remain intact. Edge mode collapses when a page editor receives focus. Pinned mode stays open. Bridge remains 0.4.2.0.
+- Four new regressions failed before the changes. Added a fifth case for preserving pending reviews. Node passed 218/218 and Python 46/46. Generated JS syntax and whitespace checks passed. The deferred terminal forkpty warning persists.
+- Next install the updated browser script, verify these UI changes in Chrome and recheck current grant status before any new handshake. Live JSON recognition, approved test reads, result delivery and renewal remain pending. Health status is a snapshot and grants expire.
+
+## 2026-12-21 — WebCode 0.4.2.1 Chrome UI validation
+
+- Both dedicated tabs initially ran 0.4.2.0. After checking for drafts and pending work, reloaded the pages and verified 0.4.2.1 in Settings on ChatGPT and Gemini. Both projects reported expired Turbo grants on fresh checks. The Bridge remained reachable.
+- In both saved chats, clicked the empty host editor and observed focus, no text insertion and automatic edge-panel collapse. Pinned mode stayed open under the same action. Restored edge mode on both sites.
+- Visited the blank new-chat view on each site, then returned to the original saved URLs. The old grant status cleared and the panel requested a connection check. The saved chats retained A and B respectively. Expiry reappeared only after a new check. No messages, execution or new grants were needed for these UI tests.
+- Next verify a terminal-approved read-only renewal, fresh handshake, candidate recognition, individual approval and reviewed submission in the isolated environment. The UI checks alone provide no evidence of execution or delivery.
+
+## 2026-12-21 — Browser client and Bridge integration regression · 0.4.2.1 / 0.4.2.0
+
+- Added `test_browser_client_roundtrip` to the Python multiproject suite. It runs `tests/bridge_roundtrip.cjs` against a disposable loopback Bridge using the actual JS client, session and controller. Terminal responses, editor and submission are simulated. The test skips when Node is unavailable.
+- Read the same file name with the same command ID in A and B. B returned its own content even with A in the command payload. Verified denial, first grant, renewal, stale execution and stop rejection, then three reviewed B reads. A kept its remaining three steps and its original grant.
+- After each simulated submission an unreviewed result blocked further execution without using quota. Declining the fourth submission kept the result through stop until explicit dismissal. No messages were sent to either website by this test.
+- Node 218/218, Python 47/47. Rebuilding produced identical userscript bytes. Syntax and whitespace checks passed. The deferred terminal test still emits a forkpty warning. Live renewal and reviewed delivery on Chrome remain pending.
+
+## 2026-12-21 — Chrome renewal timeout · 0.4.2.1 / 0.4.2.0
+
+- Verified the saved chats and separate custom A and B bindings. Requested read-only renewal once for A in ChatGPT. The panel first showed that it was waiting for terminal approval and later reported an unconfirmed grant. The subsequent connection check cleared the visible project list. A loopback HTTP probe also timed out. These observations do not establish approval or denial.
+- Expanded the existing registry recovery test. During a timeout the project cannot be used. The saved ID survives and a successful registry refresh selects the same project even with the list reordered. Only a fresh health response shows the new quota. This recovery was verified in the automated test only.
+- Documented the 120-second browser timeout in MULTIPROJECT.md. The generated script remained byte-identical. Node 218/218 and Python 47/47 passed with the existing terminal forkpty warning. Syntax and whitespace checks passed.
+- Resume after the operator checks the original terminal prompt. Verify A with Check connection before the next action. No second grant request, B renewal, handshake, command or result submission in this attempt.
+
+## 2026-12-21 — Live renewal and command recognition on both sites · 0.4.2.1 / 0.4.2.0
+
+- After the operator confirmed the original terminal prompt, Check connection restored the original A selection and showed 20 remaining steps. No duplicate renewal or manual rebind was needed.
+- Started a fresh A session and sent one approved handshake in the saved ChatGPT conversation. It used the generated session ID and requested only a single README read. Verified the posted user message, one visible JSON block with the current session, sequence 1, a valid request ID and exactly `["bridge","read","README.md"]`. WebCode recognized the candidate for human review. No execution or result submission.
+- Submitted the separate B renewal once in the saved Gemini conversation. The panel reported approval and a fresh connection check showed B with 20 remaining steps. Started a distinct session, sent one authorized README-only handshake and verified the posted message. Gemini returned one visible JSON code block matching the new session, sequence 1, a valid request ID and the same exact README command. WebCode recognized it for human review.
+- Both candidates were left for manual approval. No files read or results submitted through these sessions. Next verify grant validity, then test command review, execution, project-specific results and separately approved delivery. A 30-minute grant can expire while waiting.
+- Browser verification and documentation only. Prior automated results were Node 218/218 and Python 47/47.
+
+## 2026-12-21 — Live cancellation before execution · 0.4.2.1 / 0.4.2.0
+
+- Rechecked both saved conversations, empty editors and one current-session README command per assistant response. Each passed the pre-execution checks and opened a confirmation dialog. Dismissed each once.
+- Both panels reported a declined command, WAITING, 0/20 and no pending result. These are session counters. A fresh server-side budget comparison and successful execution are still pending. In the Chinese panel, the decline message and session state were in English.
+- No runtime changes. Previous regression totals remain 218 Node and 47 Python. Next review A in the original tab, then B, checking each result before any submission.
+
+## 2026-12-21 — ChatGPT A live read and delivery · 0.4.2.1 / 0.4.2.0
+
+- Following operator review, A showed 1/20 and a pending acknowledgement. The original ChatGPT conversation contained exactly one user result message with the matching request ID, exit code 0 and A-only, without B-only. The editor was empty. The panel's delivery acknowledgement was left for human review.
+- Gemini still showed 0/20 with no pending result, an empty editor and one valid B-session README command. Independent server-side quota checks and live B execution remain pending.
+- Browser and documentation checks only. Prior regression totals were 218 Node and 47 Python. Next review B, verify its result independently, and do not replay A.
+
+## 2026-12-21 — Gemini B delivery and two-project isolation · 0.4.2.1 / 0.4.2.0
+
+- After operator approval, both original panels showed 1/20, pending human acknowledgement and empty host editors. Both conversations had exactly one user result matching their own first command. Parsed the Gemini message body separately from its abbreviated accessibility summary.
+- Each result had exit code 0, empty stderr and no truncation. The same relative README path returned the expected seven-byte content for A and B respectively, with different project IDs, sessions and file hashes. Neither message contained the other project's marker.
+- Opened the saved conversations in two temporary tabs without changing bindings. Both still showed one user result. Fresh authenticated checks displayed 19 remaining for A and 19 for B, down from 20 each after one declined and one approved command per site. Closed only those temporary tabs. No new messages, approvals, file reads or retries during verification.
+- Original delivery acknowledgements remain with the operator. Next test consecutive commands, drafts, refusal to submit and recovery with separate approval. Do not replay the completed reads.
+- Browser and documentation changes only. Prior automated results were 218/218 Node and 47/47 Python. Whitespace check passed.
+
+## 2026-12-21 — Open-source preparation · browser 0.4.2.2 / Bridge 0.4.2.0
+
+- Added English, simplified Chinese and Japanese Turbo actions, prompts, status, handshake, result framing and diagnostic controls. Translation changes preserve command drafts and previously produced payloads. Result verification requires the same localized header and matching data.
+- The workspace now follows the session state. Idle editors are hidden. Manual entry, past results, project management and revocation use disclosures. The next action is highlighted. Approval, submission and delivery reviews remain separate. Pending results are concealed outside the original context. Added tests for clipboard event isolation and command editing.
+- Selected MIT with owner approval. Added notices, contribution and security guidance, release and rollback instructions, read-only CI permissions, and a manifest-based archive with no Git metadata. The former publishing script is checks-only. No commit, push, change of repository visibility or history rewrite.
+- Public source scan covered 70 listed files. Review of 99 historical blobs found no remaining pattern matches after excluding GitHub's SSH address. Commit identities still require review. The scanner is heuristic and does not sanitize existing public history.
+- Node 226/226 and Python 50/50 passed. Build, syntax and whitespace checks passed. A fresh source ZIP rebuilt the identical userscript and passed both suites. The deferred PTY test still emits a forkpty warning. Browser layout tests use a simulated DOM. Live ChatGPT and Gemini evidence is for 0.4.2.1. Hosted CI and the new Chrome interface have not been verified.
+- Next review Git author metadata, preserve pending results and install one candidate userscript for the [release checks](RELEASE.md).

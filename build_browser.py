@@ -5,6 +5,7 @@ ROOT = Path(__file__).resolve().parent
 VERSION = "0.3.0-dev.4.7.3"
 
 MODULES = [
+    "i18n.js",
     "session.js",
     "detector.js",
     "adapter.js",

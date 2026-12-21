@@ -8,10 +8,10 @@ WebCode 通过经过身份验证的本地 Python 服务和 Tampermonkey 用户�
 
 ## 当前状态
 
-- 浏览器脚本为 **0.4.1.4 Alpha**，Python Bridge 为 **0.4.1.0**。
+- 浏览器脚本为 **0.4.2.2 Alpha**，Python Bridge 为 **0.4.2.0**。
 - ChatGPT 支持 `/c/…` 下已保存的对话。
 - Gemini 实验性支持 `/app/<16 位十六进制 ID>` 和 `/u/<数字>/app/<ID>` 下的普通已保存对话。临时对话、分享链接和 Gem 专用路径不在当前支持范围内。
-- 工作台设置提供英、中、日三种语言。部分项目控件和 Turbo 提示的翻译仍未完成。
+- 工作台、审批提示、新握手和新结果标题均支持中、英、日三语。已经生成的消息和技术日志保留原文。
 
 ## 安装与连接
 
@@ -37,14 +37,24 @@ WebCode 通过经过身份验证的本地 Python 服务和 Tampermonkey 用户�
 
 当前面板在 standard 模式下支持连接和项目列表检查。指令执行使用 Turbo Assisted，需要本地授予限定范围的权限。可按[隔离只读测试步骤](MULTIPROJECT.md#chrome-acceptance)试用。
 
+离线时也可在「设置」查看当前脚本版本。选定项目并成功检查连接后，旁边会显示 Bridge 版本。若提示无法连接，请在终端核对服务和端口 8765，再点击「检查连接」。
+
+### 申请只读权限
+
+启动 Bridge 时将 `--mode standard` 改为 `--mode turbo`，更新 Token 并在已保存的对话中绑定项目。点击「申请 / 续期 Turbo（只读）」，核对项目目录和终端中的注册表路径。默认注册表显示 `production`，其他注册表显示 `custom`。
+
+在本机终端批准后，**该项目所有聊天共用的内存授权会被替换**，原写入权限也会失效。新授权仅允许 `bridge info` 和 `bridge read README.md`，30 分钟内合计 20 次。批准后需重新握手。超时后先检查终端和连接状态，详见[续期验收](MULTIPROJECT.md#grant-acceptance)。
+
 ## 升级
 
-先保存草稿和待确认结果，再更新仓库、重新构建，并用 `webcode.user.js` 替换原 Tampermonkey 条目。确认版本为 0.4.1.4，然后刷新聊天页面。原有 ChatGPT 绑定和 Token 存储会保留。重启 Bridge 会生成新 Token，需要在原生弹窗重新输入。
+先保存草稿和待确认结果，再更新仓库、重新构建，并用 `webcode.user.js` 替换原 Tampermonkey 条目。确认版本为 0.4.2.2，然后刷新聊天页面。原有 ChatGPT 绑定和 Token 存储会保留。重启 Bridge 会生成新 Token，需要在原生弹窗重新输入。
 
 ## Turbo Assisted 使用流程
 
+面板按当前步骤显示操作。展开「管理项目」可添加、改名、移除或刷新项目。先点「启动并复制握手」，再点「识别指令」和「审批并执行」。如需手动输入，可展开 JSON 输入框。展开「上次结果」可复制内容。提交后可「确认送达」。「会话选项」中可停止该项目所有聊天的授权。
+
 1. 使用地址固定的已保存对话。Gemini 新对话先发送一句无敏感信息的问候，等生成固定地址后再选择项目。确认所选项目有有效的 Turbo 授权。
-2. 启动 Turbo，审阅复制的握手消息后发送。握手省略本地根目录，但默认的 `bridge info` 结果可能包含绝对路径。如需避免路径外发，在可丢弃项目中限定授权并请求 `bridge read README.md`。
+2. 启动 Turbo，审阅复制的握手消息后发送。握手省略本地根目录。仅授权读取 README.md 时，首条要求为 `bridge read README.md`。其他授权默认先请求 `bridge info`，其结果可能包含绝对路径。发送前也需检查文件内容。
 3. 等待助手回复完成，展开 JSON 代码块，识别一条新指令。识别会检查来源、消息标识及两秒内的稳定性。若页面结构不受支持，手动粘贴 JSON 前先核对原始回复。
 4. 检查项目、序号、唯一请求 ID 和全部参数，再批准执行。
 5. 检查结果是否包含敏感信息。单独确认后，脚本会填入、核对并提交到原聊天。取消会暂停会话并保留结果。若预览截断，请取消后在面板查看完整结果。
@@ -83,7 +93,9 @@ DOM 检查无法证明消息真实性，结果送达仍需人工确认。刷新�
 
 ## 验证与开发
 
-0.4.1.4 自动化验证通过 **197 项 Node 测试和 44 项 Python 测试**，以及生成脚本语法和空白检查。延期的终端测试会产生 Python `forkpty` 弃用警告。Chrome 检查使用未发送草稿核对了 Gemini 新对话输入框及发送控件。**新脚本安装及 Gemini 完整执行和回传流程仍待实测。** 请参阅 [Gemini 验收步骤](MULTIPROJECT.md#gemini-acceptance)。历史 ChatGPT 验证记录见 [PROGRESS.md](PROGRESS.md)。
+**0.4.2.2 Alpha** 已通过 226 项 Node 测试、50 项 Python 测试和生成脚本语法检查。延期的终端实验仍有 forkpty 弃用警告。新版界面尚待 Chrome 实测。
+
+**0.4.2.1 实测基线** · ChatGPT 和 Gemini 各在独立项目完成一次人工批准的 README 读取。重新打开后，各有一条匹配结果，服务端额度分别从 20 降到 19。连续执行、写入与异常恢复仍待实测。详见[验收步骤](MULTIPROJECT.md#chrome-acceptance)和[验证记录](PROGRESS.md)。
 
 参与开发前，请阅读 [AGENTS.md](AGENTS.md)、[HANDOFF.md](HANDOFF.md)、[ROADMAP.md](ROADMAP.md)、[PROGRESS.md](PROGRESS.md) 和 [MULTIPROJECT.md](MULTIPROJECT.md)。先修改源码，再重新构建用户脚本。
 
@@ -99,4 +111,4 @@ git diff --check
 
 ## 许可证
 
-尚未选择许可证。
+[MIT 许可证](LICENSE) · [参与贡献](CONTRIBUTING.md) · [安全与隐私](SECURITY.md) · [第三方说明](THIRD_PARTY_NOTICES.md) · [发布与回退](RELEASE.md)

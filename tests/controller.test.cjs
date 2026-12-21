@@ -1041,3 +1041,25 @@ test('withheld result can be released only after stopping in the original chat',
     assert.equal(x.sends(), 0);
     assert.equal(x.executions(), 1);
 });
+
+test('renewal in another tab during command approval cancels execution', async () => {
+    let grant = 'a'.repeat(32);
+    const x = await ready({
+        client:{health:async()=>({project:'/test', mode:'turbo',
+            turbo:{grant_id:grant, active:true, remaining:10, expires_in:60}})},
+        controller:{confirmCommand:async()=>{grant='b'.repeat(32);return true;}}
+    });
+    await assert.rejects(x.controller.executeAssisted(command(x)), /authorization changed/);
+    assert.equal(x.executions(),0);
+    assert.equal(x.controller.session.sequence,0);
+});
+
+test('recovery cannot resume a session with a replacement grant', async () => {
+    let grant = 'a'.repeat(32);
+    const x = await pausedWithResult({client:{health:async()=>({project:'/test', mode:'turbo',
+        turbo:{grant_id:grant, active:true, remaining:10, expires_in:60}})}});
+    grant = 'b'.repeat(32);
+    await assert.rejects(x.controller.recoverAfterDelivery(true), /authorization changed/);
+    assert.ok(x.controller.pending);
+    assert.equal(x.executions(),1);
+});

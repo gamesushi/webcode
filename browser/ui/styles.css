@@ -8,4 +8,23 @@
 .resize-grip{position:absolute;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;z-index:2}.resize-grip:hover,.resize-grip:focus-visible{background:#7060e8}.external-note{opacity:.75}
 @media(prefers-reduced-motion:reduce){.panel{transition:none}}
 
-.project-manager{border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0}.project-manager select{width:100%;font-size:12px}.project-note{font-size:11px;overflow-wrap:anywhere;opacity:.75}.project-actions{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.project-actions button{font-size:11px;padding:5px 7px}.project-manager input{margin:6px 0}.project-manager button{max-width:100%}
+.project-manager{border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0}.project-manager select{width:100%;font-size:12px}.project-note{font-size:11px;overflow-wrap:anywhere;opacity:.75}.project-actions{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}.project-actions button{font-size:11px;padding:5px 7px}.project-manager input{margin:6px 0}.project-manager button{max-width:100%}
+
+.turbo{border-top:1px solid var(--line);margin-top:12px;padding-top:14px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.turbo-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.step-count{font-size:12px;font-variant-numeric:tabular-nums}
+.turbo-status{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:12px}
+.turbo-actions{display:flex;flex-direction:column;gap:6px}
+.turbo-actions .primary{order:-1;background:#5846cc!important;color:white!important;border-color:#5846cc!important;font-weight:600}
+details{min-width:0}
+summary{cursor:pointer;line-height:1.5;font-size:12px;padding:5px 0}
+summary:focus-visible{outline:2px solid #7060e8;outline-offset:2px}
+.turbo textarea,.diagnostics textarea{width:100%;resize:vertical;min-height:112px;border:1px solid var(--line);border-radius:8px;padding:8px;font:12px/1.5 ui-monospace,monospace}
+.diagnostics textarea{min-height:180px}
+.turbo button,.diagnostics button{min-width:0;overflow-wrap:anywhere}
+.turbo details button,.diagnostics button{margin-top:6px;font-size:12px}
+.options{border-top:1px solid var(--line);padding-top:4px}
+.options button{width:100%}
+
+.project-manager details{margin-top:6px}
+.turbo-header{flex-wrap:wrap}

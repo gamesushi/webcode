@@ -18,6 +18,41 @@ function mountWebCode() {
       zh:['工作台','执行历史','设置','连接本地服务','连接令牌','检查连接','开发者模式','主题','语言','尚无持久化历史。当前会话保留执行结果。','项目权限由本地服务配置。','收起','先连接本地服务，再启动会话。'],
       ja:['ワークスペース','履歴','設定','ローカルサービスに接続','接続トークン','接続確認','開発者モード','テーマ','言語','永続履歴は未対応です。現在のセッションの結果を保持します。','権限はローカルサービスで設定します。','閉じる','サービスに接続してセッションを開始してください。']
     };
+    const projectText = {
+      en:{
+        title:'Projects', choose:'Select a project', add:'+ Add', rename:'Rename', remove:'Remove', refresh:'Refresh projects',
+        bound:'Bound to this chat', unbound:'Bind this chat to a project to enable execution.',
+        selected:'Project selected. Check connection.', none:'No project selected.',
+        changed:'Chat changed. Check project binding.', select:'Select a project, then check connection again.',
+        offline:'Cannot reach Bridge at 127.0.0.1:8765. Check the local terminal, then check the connection again.',
+        missing:'Set the Bridge token in Settings.', auth:'Invalid or expired token. Update it in Settings.',
+        invalid:'Cannot verify the Bridge response. Check the project and Bridge version.',
+        denied:'The local terminal declined the change.', uncertain:'Project change unconfirmed. Check the terminal and refresh the project list.',
+        revoke:'Revoke authorization for this project? Its files will be kept.'
+      },
+      zh:{
+        title:'项目', choose:'选择项目', add:'+ 添加', rename:'改名', remove:'移除', refresh:'刷新项目列表',
+        bound:'当前聊天已绑定', unbound:'选择项目后才能在此聊天执行指令。',
+        selected:'已选择项目，请检查连接。', none:'尚未选择项目。',
+        changed:'聊天已切换，请核对绑定的项目。', select:'请选择项目，再次检查连接。',
+        offline:'无法连接本机 Bridge（127.0.0.1:8765）。请在终端检查服务，再点「检查连接」。',
+        missing:'请在设置中输入 Bridge 的 Token。', auth:'Token 无效或已过期，请在设置中更新。',
+        invalid:'无法核实 Bridge 响应，请检查所选项目和服务版本。',
+        denied:'本机终端已拒绝此次操作。', uncertain:'项目变更未确认，请检查终端并刷新项目列表。',
+        revoke:'撤销该项目的本地授权？项目文件将保留。'
+      },
+      ja:{
+        title:'プロジェクト', choose:'プロジェクトを選択', add:'+ 追加', rename:'名前変更', remove:'解除', refresh:'一覧を更新',
+        bound:'このチャットのプロジェクト', unbound:'実行するにはこのチャットのプロジェクトを選択してください。',
+        selected:'選択しました。接続を確認してください。', none:'プロジェクトが未選択です。',
+        changed:'チャットが変わりました。プロジェクトを確認してください。', select:'選択後にもう一度接続を確認してください。',
+        offline:'ローカルの Bridge（127.0.0.1:8765）に接続できません。端末を確認してから再接続してください。',
+        missing:'設定で Bridge のトークンを入力してください。', auth:'トークンが無効か期限切れです。設定で更新してください。',
+        invalid:'Bridge の応答を確認できません。プロジェクトとバージョンを確認してください。',
+        denied:'ローカル端末で拒否されました。', uncertain:'変更は未確認です。端末を確認し、一覧を更新してください。',
+        revoke:'このプロジェクトの許可を取り消しますか？ファイルは保持されます。'
+      }
+    };
     let lang=GM_getValue('wc.language',navigator.language.startsWith('zh')?'zh':navigator.language.startsWith('ja')?'ja':'en');
     if(!languages[lang]) lang='en';
     const launcher=make('button','',root); launcher.append(logo(WEBCODE_LOGO)); launcher.className='launcher'; launcher.setAttribute('aria-label','Open WebCode');
@@ -26,6 +61,7 @@ function mountWebCode() {
     const connection=make('div','',panel); connection.className='connection';
     const nav=make('nav','',panel); const pages=[0,1,2].map(()=>make('div','',panel));
     const tabs=pages.map((p,i)=>{const b=make('button','',nav); b.onclick=()=>select(i); return b;});
+    tabs[1].hidden=true; // No history is persisted yet.
     function select(i){pages.forEach((p,j)=>{p.hidden=i!==j;tabs[j].setAttribute('aria-pressed',String(i===j));});}
     const layoutStatus=make('small','',header);
     const pin=make('button','',header);
@@ -36,16 +72,20 @@ function mountWebCode() {
     close.onclick=()=>{layout.setOpen(false);launcher.focus();};
     pin.onclick=()=>{layout.setPreference(layout.preference==='pinned'?'edge':'pinned');layoutSelect.value=layout.preference;};
     const projectsView=make('div','',pages[0]); projectsView.className='project-manager';
-    const projectHeading=make('strong','Projects / 项目',projectsView);
+    const projectHeading=make('strong','',projectsView);
     const projectInfo=make('p','',projectsView); projectInfo.className='project-note';
-    const picker=make('select','',projectsView);picker.setAttribute('aria-label','Bind this chat to a local project');
-    const projectActions=make('div','',projectsView);projectActions.className='project-actions';
-    const addProject=make('button','+ Add',projectActions);
-    const renameProject=make('button','Rename',projectActions);
-    const removeProject=make('button','Remove',projectActions);
+    const picker=make('select','',projectsView);
+    const manageProjects=make('details','',projectsView);
+    const manageLabel=make('summary','',manageProjects);
+    const projectActions=make('div','',manageProjects);projectActions.className='project-actions';
+    const addProject=make('button','',projectActions);
+    const renameProject=make('button','',projectActions);
+    const removeProject=make('button','',projectActions);
     const refreshProjectsButton=make('button','↻',projectActions);
     const intro=make('p','',pages[0]); const work=make('div','',pages[0]);
     const activity=make('p','',pages[1]); const settings=pages[2];
+    const scriptVersion='WebCode '+WEBCODE_VERSION;
+    const versions=make('small',scriptVersion,settings);
     const tokenLabel=make('p','',settings);
     const setToken=make('button','',settings);
     const connect=make('button','',settings); const permission=make('p','',settings);
@@ -74,42 +114,88 @@ function mountWebCode() {
       const pid=getBinding();
       if(!pid || pid!==picker.value || lastPage!==location.pathname ||
           !registeredProjects.some(p=>p.id===pid)) {
-        throw new Error('Bind a registered project to this chat first.');
+        throw new Error(projectText[lang].unbound);
       }
       return pid;
     }
+    let connectionKey=null;
+    let initialConnection=true;
+    function hint(text) {
+      if (controller.showHint) controller.showHint(text);
+      else controller.notify(text());
+    }
+    function resetGrantHint() {
+      // An idle health check describes one chat and project only.
+      if(canChangeBinding()) {
+        hint(()=>picker.value?projectText[lang].selected:projectText[lang].unbound);
+      }
+    }
+    function showMessage(key) {
+      initialConnection=false;
+      connectionKey=key;
+      connection.textContent=projectText[lang][key];
+      resetGrantHint();
+      versions.textContent=scriptVersion;
+    }
+    function connectionError(e) {
+      const key={AUTH:'auth', TOKEN:'missing', TRANSPORT:'offline'}[e.code];
+      showMessage(key || 'invalid');
+    }
+    function changeError(e) {
+      projectInfo.textContent=projectText[lang][e.code==='APPROVAL_DENIED'?'denied':'uncertain'];
+    }
+    function showConnection(h) {
+      initialConnection=false;
+      connectionKey=null;
+      versions.textContent=/^\d+(?:\.\d+){2,3}$/.test(h.version) ? scriptVersion+' · Bridge '+h.version : scriptVersion;
+      const environment=['production','custom'].includes(h.environment)?' · '+h.environment:'';
+      connection.textContent=h.project+' · '+h.mode+environment;
+    }
     const controller=mountTurboPanel({body:work,adapter,BASE,getProjectId:boundProjectId,
-      getLanguage:()=>lang, onGrantStopped:()=>{connection.textContent=grantMessages[lang].stopped;}});
+      getLanguage:()=>lang, onGrantApproved:showConnection,
+      onGrantStopped:()=>{connectionKey='stopped';connection.textContent=grantMessages[lang].stopped;}});
     function canChangeBinding() {
       const state=controller.session?.state;
       return !controller.busy&&!controller.pending&&(!state||['IDLE','STOPPED','COMPLETED'].includes(state));
     }
     function drawProjects() {
+      const t=projectText[lang];
+      projectHeading.textContent=t.title;
+      manageLabel.textContent=({en:'Manage projects',zh:'管理项目',ja:'プロジェクト管理'})[lang];
+      picker.setAttribute('aria-label',t.choose);
+      addProject.textContent=t.add;
+      renameProject.textContent=t.rename;
+      removeProject.textContent=t.remove;
+      refreshProjectsButton.setAttribute('aria-label',t.refresh);
       const bound=getBinding();
       picker.replaceChildren();
-      const placeholder=make('option','— Select project / 选择项目 —',picker);placeholder.value='';
+      const placeholder=make('option','— '+t.choose+' —',picker);placeholder.value='';
       for(const p of registeredProjects) {
         const o=make('option',p.name+' · '+p.root,picker);o.value=p.id;
       }
       picker.value=registeredProjects.some(p=>p.id===bound)?bound:'';
       const project=registeredProjects.find(p=>p.id===picker.value);
-      projectInfo.textContent=project ? 'Bound to this chat: '+project.root : 'Unbound chat: execution disabled until you select a project.';
+      projectInfo.textContent=project ? t.bound+' · '+project.root : t.unbound;
       renameProject.disabled=removeProject.disabled=!project;
+      controller.refreshContext?.();
     }
     async function refreshProjects() {
       const request=++registryRequest;
       try {
         const projects=await controller.client.projects();
         if(request!==registryRequest)return false;
+        const previous=picker.value;
         registeredProjects=projects;
         drawProjects();
+        if((previous && previous!==picker.value) || ['offline','missing','auth','invalid'].includes(connectionKey)) {
+          showMessage(picker.value?'selected':'select');
+        }
         return true;
       } catch(e) {
         if(request!==registryRequest)return false;
         registeredProjects=[];
         drawProjects();
-        projectInfo.textContent='Project registry unavailable: '+e.message;
-        connection.textContent=projectInfo.textContent;
+        connectionError(e);
         return false;
       }
     }
@@ -121,7 +207,7 @@ function mountWebCode() {
       }
       setBinding(picker.value);
       drawProjects();
-      connection.textContent=picker.value?'Project selected. Check connection.':'No project selected.';
+      showMessage(picker.value?'selected':'none');
     };
     // Native dialogs keep text input out of the chat composer.
     addProject.onclick=async(event)=>{
@@ -142,41 +228,53 @@ function mountWebCode() {
             canChangeBinding() && registeredProjects.some(p=>p.id===added.project.id)){
           setBinding(added.project.id);
           drawProjects();
-          connection.textContent='Project selected. Check connection.';
+          showMessage('selected');
         }
       }
-      catch(e){projectInfo.textContent='Project registration failed: '+e.message;}
+      catch(e){changeError(e);}
       finally{addProject.disabled=false;}
     };
     renameProject.onclick=async(event)=>{
       if(!event.isTrusted||!canChangeBinding()||lastPage!==location.pathname||picker.value!==getBinding())return;
       const pid=getBinding(),p=registeredProjects.find(x=>x.id===pid);if(!p)return;
-      const proposed=prompt('New project name',p.name);if(!proposed||!proposed.trim())return;
+      const proposed=prompt(dialogText[lang].name,p.name);if(!proposed||!proposed.trim())return;
       try{await controller.client.renameProject(pid,proposed.trim());await refreshProjects();}
-      catch(e){projectInfo.textContent='Rename failed: '+e.message;}
+      catch(e){changeError(e);}
     };
     removeProject.onclick=async(event)=>{
       if(!event.isTrusted||!canChangeBinding()||lastPage!==location.pathname||picker.value!==getBinding())return;
       const page=location.pathname;
       const pid=getBinding(),p=registeredProjects.find(x=>x.id===pid);if(!p)return;
-      if(!confirm('Revoke local project authorization? Files will not be deleted.\n'+p.root))return;
+      if(!confirm(projectText[lang].revoke+'\n'+p.root))return;
       try{
         await controller.client.removeProject(pid);
         if(location.pathname===page&&getBinding()===pid&&canChangeBinding()){
           setBinding(null);
-          connection.textContent='No project selected.';
+          showMessage('none');
         }
         await refreshProjects();
       }
-      catch(e){projectInfo.textContent='Remove failed: '+e.message;}
+      catch(e){changeError(e);}
     };
     refreshProjectsButton.onclick=refreshProjects;
-    setInterval(()=>{if(lastPage!==location.pathname){lastPage=location.pathname;drawProjects();connection.textContent='Chat changed. Check project binding.';}},1000);
+    setInterval(()=>{
+      if(lastPage!==location.pathname){
+        lastPage=location.pathname;
+        drawProjects();
+        showMessage('changed');
+      }
+      controller.refreshExpiry?.();
+    },1000);
+    drawProjects();
     refreshProjects();
     // Existing controls remain functional; move only diagnostics to developer settings.
-    const details=work.querySelector('details'); if(details) debug.append(details);
-    function apply(){const t=languages[lang];tabs.forEach((b,i)=>b.textContent=t[i]); tokenLabel.textContent=t[4];setToken.textContent=dialogText[lang].set;connect.textContent=t[5];devText.textContent=t[6];themeLabel.textContent=t[7];langLabel.textContent=t[8];activity.textContent=t[9];permission.textContent=t[10];intro.textContent=t[12];if(!connection.textContent)connection.textContent=t[3];panel.dataset.theme=theme.value;const x=extra[lang];layoutLabel.textContent=x.layout;for(const o of layoutSelect.options)o.textContent=x[o.value];for(const o of theme.options)o.textContent=x[o.value];pin.setAttribute('aria-label',x.pin);launcher.setAttribute('aria-label',x.launch);close.setAttribute('aria-label',t[11]);external.textContent=x.external;layoutStatus.textContent=x[host.dataset.layout]||'';}
-    language.onchange=()=>{lang=language.value;GM_setValue('wc.language',lang);apply();};theme.onchange=()=>{GM_setValue('wc.theme',theme.value);apply();};dev.onchange=()=>{GM_setValue('wc.developer',dev.checked);debug.hidden=!dev.checked;};
+    const details=work.querySelector('details.diagnostics'); if(details) debug.append(details);
+    function apply(){const t=languages[lang];panel.lang=lang;grip.setAttribute('aria-label',({en:'Resize WebCode',zh:'调整 WebCode 宽度',ja:'WebCode の幅を変更'})[lang]);tabs.forEach((b,i)=>b.textContent=t[i]); tokenLabel.textContent=t[4];setToken.textContent=dialogText[lang].set;connect.textContent=t[5];devText.textContent=t[6];themeLabel.textContent=t[7];langLabel.textContent=t[8];activity.textContent=t[9];permission.textContent=t[10];intro.textContent=t[12];if(initialConnection&&!connectionKey)connection.textContent=t[3];panel.dataset.theme=theme.value;const x=extra[lang];layoutLabel.textContent=x.layout;for(const o of layoutSelect.options)o.textContent=x[o.value];for(const o of theme.options)o.textContent=x[o.value];pin.setAttribute('aria-label',x.pin);launcher.setAttribute('aria-label',x.launch);close.setAttribute('aria-label',t[11]);external.textContent=x.external;layoutStatus.textContent=x[host.dataset.layout]||'';}
+    language.onchange=()=>{lang=language.value;GM_setValue('wc.language',lang);apply();
+      drawProjects();
+      if(connectionKey)connection.textContent=projectText[lang][connectionKey] || dialogText[lang][connectionKey] || grantMessages[lang][connectionKey];
+      controller.refreshLanguage?.();
+    };theme.onchange=()=>{GM_setValue('wc.theme',theme.value);apply();};dev.onchange=()=>{GM_setValue('wc.developer',dev.checked);debug.hidden=!dev.checked;};
     const dialogText = {
       en:{set:'Set / update token',token:'Paste the local Bridge session token here (visible in this dialog). Never paste it into chat.',saved:'Token saved locally. Check connection.',busy:'Stop or complete the session and review pending results first.',name:'New project name',path:'Absolute project directory path',invalidPath:'Provide an absolute directory path.',approve:'Confirm project authorization in the Bridge terminal.'},
       zh:{set:'设置 / 更新 Token',token:'请在此粘贴本地 Bridge 的 Session Token（弹窗内明文可见），不要粘贴到聊天框。',saved:'Token 已在本地保存，请点击检查连接。',busy:'请先结束会话并处理待确认结果。',name:'新项目名称',path:'项目目录的绝对路径',invalidPath:'请输入绝对目录路径。',approve:'请在 Bridge 终端确认项目授权。'},
@@ -184,7 +282,7 @@ function mountWebCode() {
     };
     setToken.onclick=event=>{
       if(!event.isTrusted||setToken.disabled||connect.disabled||addProject.disabled)return;
-      if(!canChangeBinding()){connection.textContent=dialogText[lang].busy;return;}
+      if(!canChangeBinding()){connectionKey='busy';connection.textContent=dialogText[lang].busy;return;}
       const proposed=prompt(dialogText[lang].token,'');
       // Cancel or blank input preserves the saved credential.
       if(proposed===null||!proposed.trim())return;
@@ -193,32 +291,36 @@ function mountWebCode() {
       registryRequest++;
       registeredProjects=[];
       drawProjects();
+      versions.textContent=scriptVersion;
+      connectionKey='saved';
       connection.textContent=dialogText[lang].saved;
+      resetGrantHint();
     };
     connect.onclick=async()=>{
-      if(!canChangeBinding()){connection.textContent=dialogText[lang].busy;return;}
+      if(!canChangeBinding()){connectionKey='busy';connection.textContent=dialogText[lang].busy;return;}
       const page=location.pathname;
+      let pid,request;
       connect.disabled=true;
       try{
         if(!await refreshProjects()||page!==location.pathname)return;
         if(!picker.value){
-          connection.textContent='Select a project, then check connection again.';
+          showMessage('select');
           select(0);
           return;
         }
-        const pid=boundProjectId();
-        const request=registryRequest;
+        request=registryRequest;
+        pid=boundProjectId();
         const h=await controller.client.health();
         if(page!==location.pathname||request!==registryRequest||pid!==getBinding())return;
         const issue=TurboController.grantIssue(h);
-        connection.textContent=h.project+' · '+h.mode;
-        if(canChangeBinding())controller.notify(issue
+        showConnection(h);
+        if(canChangeBinding())hint(()=>issue
           ? grantMessages[lang][issue]
           : ({zh:'Turbo 已授权，剩余次数 ',en:'Turbo steps remaining ',ja:'Turbo 残り回数 '})[lang]+h.turbo.remaining);
         intro.hidden=true;
         select(0);
       }catch(e){
-        if(page===location.pathname)connection.textContent='Connection failed: '+e.message;
+        if(page===location.pathname&&request===registryRequest&&(!pid||pid===getBinding()))connectionError(e);
       }finally{connect.disabled=false;}
     };
     const external=make('p','',settings); external.className='external-note';
